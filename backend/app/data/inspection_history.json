@@ -1,5 +1,95 @@
 [
   {
+    "analysis_id": "CV-SCAN-TEST-002",
+    "timestamp": "2026-10-19T13:30:00",
+    "source": "Automated Unit Test",
+    "produce": "Apple",
+    "species_identity": "Apple",
+    "confidence": 98.5,
+    "ripeness_classification": "Ripe / Optimal",
+    "stage": "Ripe / Optimal (Grade B)",
+    "visible_spoilage_classification": "No visible spoilage detected",
+    "spoilage_probability": 1.5,
+    "defect_types": [
+      "None"
+    ],
+    "rsl_hours": 650.0,
+    "rsl_interval": "520.0 - 780.0 hrs [90% CI]",
+    "risk_level": "Low",
+    "mould_detected": false,
+    "defect_count": 0,
+    "latency_ms": 32.0
+  },
+  {
+    "analysis_id": "CV-SCAN-1792644136-dc0d84",
+    "timestamp": "2026-10-22T10:12:17",
+    "source": "Manual Upload",
+    "produce": "Watermelon",
+    "species_identity": "Watermelon",
+    "produce_icon": "\ud83c\udf49",
+    "confidence": 90.2,
+    "stage": "Ripe / Optimal (Grade B)",
+    "ripeness_classification": "Ripe / Optimal (Grade B)",
+    "visible_spoilage_classification": "No visible spoilage detected",
+    "spoilage_probability": 0.08,
+    "defect_types": [
+      "None"
+    ],
+    "rsl_hours": 315.7,
+    "rsl_days": 13.2,
+    "rsl_interval": "10.6 - 15.8 days [90% CI]",
+    "risk_level": "Low",
+    "mould_detected": false,
+    "defect_count": 1,
+    "latency_ms": 246.4
+  },
+  {
+    "analysis_id": "CV-SCAN-1792644136-91eccd",
+    "timestamp": "2026-10-22T10:12:16",
+    "source": "Manual Upload",
+    "produce": "Unknown / Unsupported Produce",
+    "species_identity": "Unknown / Unsupported Produce",
+    "produce_icon": "\u2753",
+    "confidence": 0.0,
+    "stage": "Uncertain",
+    "ripeness_classification": "Uncertain",
+    "visible_spoilage_classification": "No visible spoilage detected",
+    "spoilage_probability": 37.31,
+    "defect_types": [
+      "None"
+    ],
+    "rsl_hours": 54.8,
+    "rsl_days": 2.3,
+    "rsl_interval": "1.8 - 2.7 days [90% CI]",
+    "risk_level": "Low",
+    "mould_detected": false,
+    "defect_count": 1,
+    "latency_ms": 194.3
+  },
+  {
+    "analysis_id": "CV-SCAN-1792644135-06144f",
+    "timestamp": "2026-10-22T10:12:16",
+    "source": "Manual Upload",
+    "produce": "Apple",
+    "species_identity": "Apple",
+    "produce_icon": "\ud83c\udf4e",
+    "confidence": 99.1,
+    "stage": "Ripe / Optimal (Grade B)",
+    "ripeness_classification": "Ripe / Optimal (Grade B)",
+    "visible_spoilage_classification": "No visible spoilage detected",
+    "spoilage_probability": 1.78,
+    "defect_types": [
+      "None"
+    ],
+    "rsl_hours": 547.8,
+    "rsl_days": 22.8,
+    "rsl_interval": "18.3 - 27.3 days [90% CI]",
+    "risk_level": "Low",
+    "mould_detected": false,
+    "defect_count": 1,
+    "latency_ms": 470.6
+  },
+  {
     "analysis_id": "CV-SCAN-1792641407-d6f004",
     "timestamp": "2026-10-22T09:26:48",
     "source": "Manual Upload",
@@ -2215,97 +2305,5 @@
     "mould_detected": false,
     "defect_count": 0,
     "latency_ms": 32.0
-  },
-  {
-    "analysis_id": "CV-SCAN-1792570125-f77680",
-    "timestamp": "2026-10-21T13:38:46",
-    "source": "Manual Upload",
-    "produce": "Watermelon",
-    "species_identity": "Watermelon",
-    "produce_icon": "\ud83c\udf49",
-    "confidence": 90.2,
-    "stage": "Ripe / Optimal (Grade B)",
-    "ripeness_classification": "Ripe / Optimal (Grade B)",
-    "visible_spoilage_classification": "No visible spoilage detected",
-    "spoilage_probability": 0.08,
-    "defect_types": [
-      "None"
-    ],
-    "rsl_hours": 315.7,
-    "rsl_days": 13.2,
-    "rsl_interval": "10.6 - 15.8 days [90% CI]",
-    "risk_level": "Low",
-    "mould_detected": false,
-    "defect_count": 1,
-    "latency_ms": 266.8
-  },
-  {
-    "analysis_id": "CV-SCAN-1792570125-d45509",
-    "timestamp": "2026-10-21T13:38:45",
-    "source": "Manual Upload",
-    "produce": "Unknown / Unsupported Produce",
-    "species_identity": "Unknown / Unsupported Produce",
-    "produce_icon": "\u2753",
-    "confidence": 0.0,
-    "stage": "Uncertain",
-    "ripeness_classification": "Uncertain",
-    "visible_spoilage_classification": "No visible spoilage detected",
-    "spoilage_probability": 9.4,
-    "defect_types": [
-      "None"
-    ],
-    "rsl_hours": 54.8,
-    "rsl_days": 2.3,
-    "rsl_interval": "1.8 - 2.7 days [90% CI]",
-    "risk_level": "Low",
-    "mould_detected": false,
-    "defect_count": 1,
-    "latency_ms": 189.9
-  },
-  {
-    "analysis_id": "CV-SCAN-1792570123-daf9b7",
-    "timestamp": "2026-10-21T13:38:43",
-    "source": "Manual Upload",
-    "produce": "Apple",
-    "species_identity": "Apple",
-    "produce_icon": "\ud83c\udf4e",
-    "confidence": 98.5,
-    "stage": "Ripe / Optimal (Grade B)",
-    "ripeness_classification": "Ripe / Optimal (Grade B)",
-    "visible_spoilage_classification": "No visible spoilage detected",
-    "spoilage_probability": 1.78,
-    "defect_types": [
-      "None"
-    ],
-    "rsl_hours": 547.8,
-    "rsl_days": 22.8,
-    "rsl_interval": "18.3 - 27.3 days [90% CI]",
-    "risk_level": "Low",
-    "mould_detected": false,
-    "defect_count": 1,
-    "latency_ms": 431.6
-  },
-  {
-    "analysis_id": "CV-SCAN-1792569987-306f88",
-    "timestamp": "2026-10-21T13:36:28",
-    "source": "Manual Upload",
-    "produce": "Watermelon",
-    "species_identity": "Watermelon",
-    "produce_icon": "\ud83c\udf49",
-    "confidence": 90.2,
-    "stage": "Ripe / Optimal (Grade B)",
-    "ripeness_classification": "Ripe / Optimal (Grade B)",
-    "visible_spoilage_classification": "No visible spoilage detected",
-    "spoilage_probability": 0.08,
-    "defect_types": [
-      "None"
-    ],
-    "rsl_hours": 315.7,
-    "rsl_days": 13.2,
-    "rsl_interval": "10.6 - 15.8 days [90% CI]",
-    "risk_level": "Low",
-    "mould_detected": false,
-    "defect_count": 1,
-    "latency_ms": 230.9
   }
 ]
