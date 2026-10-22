@@ -496,6 +496,11 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
   const [reservationStatusFilter, setReservationStatusFilter] = useState("all");
   const [reservationDateFilter, setReservationDateFilter] = useState("");
   
+  // Search & Pagination States for POS Menu Catalog
+  const [dishSearch, setDishSearch] = useState("");
+  const [currentDishPage, setCurrentDishPage] = useState(1);
+  const dishesPerPage = 6;
+
   // Single-Page Sub-View State (when in Admin mode): 'pos_menu' | 'tables_map' | 'kds' | 'orders_ledger'
   const [adminActiveTab, setAdminActiveTab] = useState(
     viewMode !== 'all' ? viewMode : (isCashier ? 'pos_menu' : isStaff ? 'kds' : 'pos_menu')
@@ -1017,10 +1022,13 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
             {/* Category Filter Pills & Add New Item Button */}
             <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                {["all", "main", "seafood", "salad", "dessert", "beverage"].map(cat => (
+                {["all", "main", "seafood", "pizza", "salad", "dessert", "beverage"].map(cat => (
                   <button
                     key={cat}
-                    onClick={() => setSelectedCategory(cat)}
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      setCurrentDishPage(1);
+                    }}
                     className={`px-3 py-1.5 sm:px-3.5 rounded-xl text-xs font-bold capitalize transition-all whitespace-nowrap ${
                       selectedCategory === cat
                         ? 'bg-emerald-700 text-white shadow-sm'
@@ -1214,7 +1222,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
             <div>
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                 <ChefHat className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                Kitchen Display System (KDS) Live Tickets
+                Kitchen Display System Live Tickets
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                 {isStaff 
