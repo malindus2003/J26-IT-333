@@ -676,28 +676,13 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
           </div>
 
           {/* Dynamic Horizon Context Banner */}
-          <div className="p-3.5 rounded-xl bg-gradient-to-r from-emerald-50 via-sky-50 to-amber-50 dark:from-emerald-950/30 dark:via-sky-950/30 dark:to-amber-950/30 border border-emerald-200 dark:border-emerald-800/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-gradient-to-r from-emerald-50 via-sky-50 to-amber-50 dark:from-emerald-950/30 dark:via-sky-950/30 dark:to-amber-950/30 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white">
                 {currentHorizonData.formatted_label || selectedHorizon.toUpperCase()}
               </span>
               <span className="font-extrabold text-slate-800 dark:text-slate-200">
                 {currentHorizonData.date} ({currentHorizonData.day_name})
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="flex items-center gap-1 font-semibold text-sky-800 dark:text-sky-300">
-                <CloudRain className="h-3.5 w-3.5 text-sky-600" />
-                {activeWeather.weather_condition || "Live Meteorological Context"}
-              </span>
-              <span className="text-slate-400">•</span>
-              <span className="font-semibold text-amber-800 dark:text-amber-300">
-                {activeReservations.status_text || `${activeReservations.reservations_booked || 0} Bookings`}
-              </span>
-              <span className="text-slate-400">•</span>
-              <span className="font-semibold text-purple-800 dark:text-purple-300">
-                {activeCalendar.local_events || "Regular Service"}
               </span>
             </div>
           </div>
@@ -739,9 +724,6 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   <ChefHat className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
                   Item-Level Kitchen Preparation Sizing Table
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Batch prep guidance and safety buffers calibrated for {currentHorizonData.formatted_label || 'Today'}
-                </p>
               </div>
 
               {/* Action Buttons */}
