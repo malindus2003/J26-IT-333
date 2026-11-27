@@ -610,17 +610,11 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
           
           {/* 3-Day Planning Horizon Switcher Bar */}
           <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <Calendar className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                  Multi-Horizon Forecasting Horizon
-                </h4>
-            
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Switch planning horizon to preview dynamic item-level demand, kitchen prep guidance, and ingredient requirements
-              </p>
+            <div className="flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+              <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                Multi-Day Forecasting
+              </h4>
             </div>
 
             {/* 3 Horizon Buttons */}
