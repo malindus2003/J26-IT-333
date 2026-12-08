@@ -616,6 +616,16 @@ class CreateOrderPayload(BaseModel):
 class UpdateOrderStatusPayload(BaseModel):
     status: str
 
+class KitchenDispatchPayload(BaseModel):
+    recipe_title: str
+    station_name: str = "Hot Kitchen"
+    produce_name: str = "Perishable Produce"
+    storage_name: str = "Cold Storage"
+    prep_time_minutes: int = 15
+    yield_portions: str = "1 Batch"
+    spoilage_score: float = 75.0
+    chef_directive: Optional[str] = ""
+
 class CreateMenuItemPayload(BaseModel):
     name: str
     category: str = "Main Course"
@@ -992,6 +1002,48 @@ def place_new_order(payload: CreateOrderPayload):
 
     orders_db.insert(0, new_order)
     return {"status": "success", "order": new_order, "message": f"Order {order_id} placed on {payload.table_no}"}
+
+@router.post("/kitchen-dispatch")
+def dispatch_recipe_to_kitchen(payload: KitchenDispatchPayload):
+    """Dispatch a near-spoilage culinary divert recipe directly to the Kitchen Dashboard (KDS)."""
+    order_num = len(orders_db) + 81
+    order_id = f"KDS-{order_num:04d}"
+
+    new_ticket = {
+        "id": order_id,
+        "order_number": order_num,
+        "table_no": f"Prep • {payload.storage_name}",
+        "order_type": "Kitchen Divert",
+        "items": [
+            {
+                "menu_id": "spoilage-divert",
+                "name": f"{payload.recipe_title} ({payload.yield_portions})",
+                "portion_size": payload.yield_portions,
+                "quantity": 1,
+                "unit_price": 0
+            }
+        ],
+        "total_amount_lkr": 0.0,
+        "status": "pending",
+        "table_status": "not_applicable",
+        "station_id": "station-1",
+        "station_name": payload.station_name,
+        "created_at": datetime.now().strftime("%H:%M:%S"),
+        "created_date": datetime.now().strftime("%Y-%m-%d"),
+        "elapsed_mins": 0,
+        "target_prep_mins": payload.prep_time_minutes,
+        "ingredients_deducted": [
+            {
+                "item": payload.produce_name,
+                "amount_kg": 1.0,
+                "batch": f"Spoilage Divert ({round(payload.spoilage_score, 1)}%)"
+            }
+        ],
+        "customer_note": payload.chef_directive or f"Zero-waste culinary divert for {payload.produce_name}"
+    }
+
+    orders_db.insert(0, new_ticket)
+    return {"status": "success", "order": new_ticket, "message": f"Dispatched {payload.recipe_title} to Kitchen ({order_id})"}
 
 @router.patch("/{order_id}/status")
 def update_order_status(order_id: str, payload: UpdateOrderStatusPayload):

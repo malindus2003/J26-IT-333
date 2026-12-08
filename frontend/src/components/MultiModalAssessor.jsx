@@ -377,19 +377,35 @@ export default function MultiModalAssessor({ currentVisionFeatures, selectedZone
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const handleDispatchKDS = (recipe, e) => {
+  const handleDispatchKDS = async (recipe, e) => {
     e?.stopPropagation();
     if (!activeStorage) return;
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setDispatchedMap(prev => ({
-      ...prev,
-      [activeStorage.id]: {
-        dispatched: true,
-        time: time,
-        recipeTitle: recipe.recipeTitle
-      }
-    }));
-    showToast(`✓ Recipe "${recipe.recipeTitle}" dispatched to Kitchen Display (${recipe.station})!`);
+    try {
+      const res = await axios.post("http://localhost:8000/api/orders/kitchen-dispatch", {
+        recipe_title: recipe.recipeTitle,
+        station_name: recipe.station,
+        produce_name: activeProduce?.produceName || "Perishable Produce",
+        storage_name: activeStorage.name || "Cold Storage",
+        prep_time_minutes: recipe.prepTimeMinutes || 15,
+        yield_portions: recipe.yieldPortions || "1 Batch",
+        spoilage_score: effectiveSpoilageScore || 75.0,
+        chef_directive: recipe.chefDirective || ""
+      });
+      const ticketNo = res.data?.order?.order_number ? ` (#${res.data.order.order_number})` : "";
+      setDispatchedMap(prev => ({
+        ...prev,
+        [activeStorage.id]: {
+          dispatched: true,
+          time: time,
+          recipeTitle: recipe.recipeTitle
+        }
+      }));
+      showToast(`✓ Recipe "${recipe.recipeTitle}" dispatched to Kitchen${ticketNo} (${recipe.station})!`);
+    } catch (err) {
+      console.error("Failed to dispatch recipe to kitchen:", err);
+      showToast(`⚠ Failed to dispatch "${recipe.recipeTitle}" to Kitchen. Please check backend connection.`);
+    }
   };
 
   // Image Upload Analysis for Active Storage
@@ -774,12 +790,12 @@ export default function MultiModalAssessor({ currentVisionFeatures, selectedZone
                   {isDispatched ? (
                     <>
                       <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                      <span>Dispatched to KDS ({dispatchTime})</span>
+                      <span>Dispatched to Kitchen ({dispatchTime})</span>
                     </>
                   ) : (
                     <>
                       <Send className="h-4 w-4" />
-                      <span>Dispatch to Kitchen KDS</span>
+                      <span>Dispatch to Kitchen</span>
                     </>
                   )}
                 </button>
