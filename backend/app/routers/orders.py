@@ -675,51 +675,69 @@ def free_table(table_no: str):
 
 @router.get("/menu")
 def get_menu_catalog():
-    """Retrieve full restaurant menu with BOM recipes and real-time inventory availability."""
-    # Synchronize any extra dishes persisted in Firebase Realtime Database
+    """Retrieve restaurant menu primarily from Firebase (/menu_items) with BOM recipes and inventory availability."""
+    global ALL_MENU_ITEMS
+    db_menu: List[Dict[str, Any]] = []
+
     if firebase_service.is_connected:
         try:
             fb_items = firebase_service.get_menu_items()
             if fb_items and isinstance(fb_items, dict):
-                existing_ids = {m["id"] for m in ALL_MENU_ITEMS}
                 for item_id, item_val in fb_items.items():
-                    if item_id not in existing_ids and isinstance(item_val, dict):
-                        bom = item_val.get("recipe_bom")
-                        if not bom and "ingredients" in item_val:
-                            bom = [
-                                {
-                                    "ingredient_name": ing.get("name", "Ingredient"),
-                                    "category": "Vegetables",
-                                    "required_kg": float(ing.get("ratio", 0.1))
-                                }
-                                for ing in item_val["ingredients"]
-                            ]
-                        elif not bom:
-                            bom = []
+                    if not isinstance(item_val, dict) or not item_val.get("name"):
+                        continue
+                    bom = item_val.get("recipe_bom")
+                    if not bom and "ingredients" in item_val:
+                        bom = [
+                            {
+                                "ingredient_name": ing.get("name", "Ingredient"),
+                                "category": "Vegetables",
+                                "required_kg": float(ing.get("ratio", 0.1))
+                            }
+                            for ing in item_val["ingredients"]
+                        ]
+                    elif not bom:
+                        bom = []
 
-                        dish_entry = {
-                            "id": item_id,
-                            "name": item_val.get("name", "Dish"),
-                            "category": item_val.get("category", "Main Course"),
-                            "price_lkr": float(item_val.get("price_lkr") or item_val.get("price") or 1500.0),
-                            "cost": float(item_val.get("cost") or 600.0),
-                            "prep_time_mins": int(item_val.get("prep_time_mins") or item_val.get("prep_lead_time_mins") or 15),
-                            "station_id": item_val.get("station_id") or "station-1",
-                            "station_name": item_val.get("station_name") or "Hot Wok & Kottu Station",
-                            "image_url": item_val.get("image_url") or "/images/dishes/dish_1.jpg",
-                            "description": item_val.get("description") or "",
-                            "recipe_bom": bom,
-                            "branch_id": item_val.get("branch_id") or "branch-hikkaduwa"
-                        }
-                        MENU_ITEMS.append(dish_entry)
-                        if ALL_MENU_ITEMS is not MENU_ITEMS:
-                            ALL_MENU_ITEMS.append(dish_entry)
-                        existing_ids.add(item_id)
+                    dish_entry = {
+                        "id": str(item_val.get("id") or item_id),
+                        "name": item_val.get("name", "Dish"),
+                        "category": item_val.get("category", "Main Course"),
+                        "price_lkr": float(item_val.get("price_lkr") or item_val.get("price") or 1500.0),
+                        "cost": float(item_val.get("cost") or 600.0),
+                        "prep_time_mins": int(item_val.get("prep_time_mins") or item_val.get("prep_lead_time_mins") or 15),
+                        "station_id": item_val.get("station_id") or "station-1",
+                        "station_name": item_val.get("station_name") or "Hot Wok & Kottu Station",
+                        "image_url": item_val.get("image_url") or "/images/dishes/dish_1.jpg",
+                        "description": item_val.get("description") or "",
+                        "recipe_bom": bom,
+                        "branch_id": item_val.get("branch_id") or "branch-trincomalee",
+                        "created_at": item_val.get("created_at"),
+                        "has_portions": item_val.get("has_portions", False),
+                        "portions": item_val.get("portions", []),
+                    }
+                    db_menu.append(dish_entry)
+
+                if db_menu:
+                    # User-created items first, then core menu-*, then seeded trinco-*
+                    db_menu.sort(key=lambda d: (
+                        0 if d.get("created_at") else (1 if str(d["id"]).startswith("menu-") else 2),
+                        str(d["id"]),
+                    ))
+                    # Sync ALL_MENU_ITEMS in-place so place_new_order resolves all DB items
+                    db_ids = {m["id"] for m in db_menu}
+                    for mem_item in ALL_MENU_ITEMS:
+                        if mem_item.get("created_at") and mem_item["id"] not in db_ids:
+                            db_menu.insert(0, mem_item)
+                            db_ids.add(mem_item["id"])
+                    ALL_MENU_ITEMS = db_menu
         except Exception:
             pass
 
+    catalog_to_serve = ALL_MENU_ITEMS
+
     enriched_menu = []
-    for item in ALL_MENU_ITEMS:
+    for item in catalog_to_serve:
         can_prepare = True
         stock_details = []
         for bom in item.get("recipe_bom", []):
@@ -771,8 +789,13 @@ def add_menu_item(payload: CreateMenuItemPayload):
     if payload.price_lkr <= 0:
         raise HTTPException(status_code=400, detail="Price must be greater than zero")
 
-    existing_ids = {m["id"] for m in ALL_MENU_ITEMS}
-    new_index = len(ALL_MENU_ITEMS) + 1
+    existing_ids = {m["id"] for m in ALL_MENU_ITEMS} | {m["id"] for m in MENU_ITEMS}
+    if firebase_service.is_connected:
+        try:
+            existing_ids |= set((firebase_service.get_menu_items() or {}).keys())
+        except Exception:
+            pass
+    new_index = len(existing_ids) + 1
     new_id = f"menu-{new_index:02d}"
     while new_id in existing_ids:
         new_index += 1

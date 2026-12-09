@@ -843,7 +843,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   7-Day Multi-Day Restaurant Food Demand Forecast
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Comparing actual POS historical orders vs XGBoost Regressor predicted volumes
+                  Comparing actual POS historical orders vs {data?.model_performance?.algorithm || "ML Regressor"} predicted volumes
                 </p>
               </div>
               <div className="flex items-center gap-2">
