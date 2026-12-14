@@ -57,11 +57,7 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
   const [streamIntervalMs, setStreamIntervalMs] = useState(5000);
   const autoStreamTimerRef = useRef(null);
 
-  // Initial packet logs reflecting the 4 core parameters
-  const [packetLogs, setPacketLogs] = useState([
-    { id: 1, time: "22:45:10", node: "ESP32-NODE-01", chamber: "Storage 1: Tropical Chiller", payload: "T:11.4°C, H:90.2%, VOC:0.32ppm, CO2:415ppm", status: "200 OK (Processed)" },
-    { id: 2, time: "22:45:15", node: "ESP32-NODE-02", chamber: "Storage 2: Crisper Vault", payload: "T:5.2°C, H:94.0%, VOC:0.18ppm, CO2:580ppm", status: "200 OK (Processed)" }
-  ]);
+  const [packetLogs, setPacketLogs] = useState([]);
 
   // Sync inputs when active storage changes
   useEffect(() => {
@@ -79,7 +75,7 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
     setStatusMsg("");
     try {
       const targetName = activeStorage?.name || (zones[0]?.name) || "Storage 1: Tropical Chiller";
-      const targetNode = activeStorage?.node_id || "ESP32-NODE-01";
+      const targetNode = (activeStorage?.node_id || "ESP32-NODE-01").replace(/\s*\((Active|Offline)\)\s*$/i, "");
 
       const payload = customPayload || {
         storage_zone: targetName,
@@ -135,55 +131,6 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
     }
   }, [activeStorage, temp, humidity, voc, co2, zones, onTelemetrySent]);
 
-  // Aligned Quick Simulation Presets
-  const simulatePreset = (type) => {
-    const targetName = activeStorage?.name || "Storage 1: Tropical Chiller";
-    const targetT = activeStorage?.target_temp || 11.0;
-    const targetH = activeStorage?.target_humidity || 89.0;
-
-    if (type === "optimal") {
-      setTemp(targetT);
-      setHumidity(targetH);
-      setVoc(0.22);
-      setCo2(420.0);
-      handleSendTelemetry({
-        storage_zone: targetName,
-        temperature: targetT,
-        humidity: targetH,
-        voc: 0.22,
-        co2: 420.0,
-        nh3: 0.012
-      });
-    } else if (type === "thermal_drift") {
-      const elevatedT = Number((targetT + 9.5).toFixed(1));
-      setTemp(elevatedT);
-      setHumidity(74.0);
-      setVoc(0.65);
-      setCo2(880.0);
-      handleSendTelemetry({
-        storage_zone: targetName,
-        temperature: elevatedT,
-        humidity: 74.0,
-        voc: 0.65,
-        co2: 880.0,
-        nh3: 0.028
-      });
-    } else if (type === "near_spoil") {
-      setTemp(28.5);
-      setHumidity(65.0);
-      setVoc(1.85);
-      setCo2(1380.0);
-      handleSendTelemetry({
-        storage_zone: targetName,
-        temperature: 28.5,
-        humidity: 65.0,
-        voc: 1.85,
-        co2: 1380.0,
-        nh3: 0.065
-      });
-    }
-  };
-
   // Auto-Broadcast Loop (Periodic Telemetry Streaming for live demonstrations)
   useEffect(() => {
     if (autoStreaming) {
@@ -232,16 +179,8 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
               </div>
               <div>
                 <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                  ESP32 Microcontroller Hardware Simulator
+                  ESP32 Hardware Telemetry Simulator
                 </h2>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono">
-                    POST /api/sensors/telemetry
-                  </span>
-                  <span className="text-[10px] font-bold text-slate-500">
-                    DHT22 + MQ-135 4-Parameter Array
-                  </span>
-                </div>
               </div>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 font-medium">
@@ -249,33 +188,6 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
             </p>
           </div>
 
-          {/* Quick Simulation Presets */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => simulatePreset("optimal")}
-              className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 shadow-2xs cursor-pointer"
-            >
-              <CheckCircle className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Cold Chain Safe</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => simulatePreset("thermal_drift")}
-              className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 shadow-2xs cursor-pointer"
-            >
-              <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Temp Elevation</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => simulatePreset("near_spoil")}
-              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-900 border border-rose-300 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 shadow-2xs cursor-pointer"
-            >
-              <Flame className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-              <span>Gas Spike (~75%)</span>
-            </button>
-          </div>
         </div>
 
         {/* Target Chamber Selector Banner */}
@@ -289,7 +201,7 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
             >
               {storagesList.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.node_id || 'ESP32 Node'})
+                  {s.name} ({(s.node_id || 'ESP32 Node').replace(/\s*\((Active|Offline)\)\s*$/i, '')})
                 </option>
               ))}
             </select>
@@ -320,71 +232,6 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
             </button>
           </div>
         </div>
-
-        {/* ESP32 Hardware 0.96" I2C OLED Screen (SSD1306 128x64 Emulation) */}
-        {(() => {
-          const isSpoiledState = voc > 0.60 || (temp - Number(activeStorage?.target_temp || 11.0) > 7.0) || co2 > 1100;
-          const isWarningState = !isSpoiledState && (voc > 0.35 || (temp - Number(activeStorage?.target_temp || 11.0) > 3.0) || co2 > 800);
-
-          return (
-            <div className="p-4 rounded-2xl bg-black border-2 border-slate-700 shadow-xl relative overflow-hidden font-mono text-cyan-400 select-none">
-              <div className="flex items-center justify-between pb-1.5 border-b border-cyan-900/60 text-[10px] uppercase font-bold text-cyan-300">
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse shadow-sm shadow-cyan-400/80" />
-                  <span className="tracking-wide">PHYSICAL OLED 128x64 EMULATION (I2C 0x3C • GPIO 21/22)</span>
-                </div>
-                <span className="text-[9px] text-cyan-500 font-mono">SSD1306 • LIVE FIRMWARE DISPLAY</span>
-              </div>
-
-              <div className="pt-2 pb-1 space-y-2">
-                <div className="flex items-center justify-between text-xs font-black tracking-widest text-cyan-200 border-b border-dashed border-cyan-800 pb-1">
-                  <span>FRUIT &amp; VEG STORAGE</span>
-                  <span className="text-[10px] text-cyan-400 font-semibold">{activeStorage?.node_id || "ESP32-NODE-01"}</span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs font-bold text-cyan-300">
-                  <div className="flex items-center justify-between">
-                    <span className="text-cyan-500 font-medium">T :</span>
-                    <span className="text-white font-mono font-black">{temp}&deg;C</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-cyan-500 font-medium">RH:</span>
-                    <span className="text-white font-mono font-black">{humidity}%</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-cyan-500 font-medium">CO2:</span>
-                    <span className="text-white font-mono font-black">{co2} ppm</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-cyan-500 font-medium">VOC:</span>
-                    <span className="text-white font-mono font-black">{voc} ppm</span>
-                  </div>
-                </div>
-
-                {isSpoiledState ? (
-                  <div className="p-2 rounded bg-cyan-100 text-slate-950 font-black text-center text-xs tracking-wider animate-pulse shadow-lg">
-                    <div className="text-[13px] leading-tight">!! SPOILED / RISK !!</div>
-                    <div className="text-[10px] font-bold text-rose-950 tracking-normal pt-0.5">
-                      Produce Spoilage &amp; Thermal Runaway Triggered
-                    </div>
-                  </div>
-                ) : isWarningState ? (
-                  <div className="p-2 rounded border border-amber-400 bg-amber-950/40 text-amber-300 font-bold text-center text-xs tracking-wider">
-                    <div className="text-[12px]">[ WARN: DRIFT/RESPIRE ]</div>
-                    <div className="text-[10px] font-medium text-amber-200 pt-0.5">Accelerated Microbial Decay Phase</div>
-                  </div>
-                ) : (
-                  <div className="p-2 rounded border border-cyan-400/80 bg-cyan-950/40 text-cyan-300 font-bold text-center text-xs tracking-wider">
-                    <div className="text-[12px]">[ FRESH / OPTIMAL ]</div>
-                    <div className="text-[10px] font-medium text-cyan-200 pt-0.5">Produce Quality: Safe</div>
-                  </div>
-                )}
-              </div>
-
-              <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-transparent via-cyan-400/5 to-transparent opacity-30" />
-            </div>
-          );
-        })()}
 
         {/* 4 Core Parameters Controls Grid (Matching Chamber Inspector) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
@@ -531,36 +378,6 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
 
       </div>
 
-      {/* Hardware Node Specifications & Diagnostics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1.5">
-          <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-            <Cpu className="h-4 w-4 text-sky-600" /> Target Microcontroller
-          </span>
-          <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed">
-            ESP32 DevKit V1 (Xtensa Dual-Core 240MHz). Runs <code className="font-mono text-sky-600">iot_firmware/esp32_food_monitor.ino</code> with brownout protection.
-          </p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1.5">
-          <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-            <Wifi className="h-4 w-4 text-emerald-600" /> Wireless Protocol
-          </span>
-          <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed">
-            802.11 b/g/n Wi-Fi HTTP client. Transmits JSON packets via REST with automated fallback to Firebase Realtime Database.
-          </p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1.5">
-          <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-            <Database className="h-4 w-4 text-purple-600" /> Sensors & Pinout Bus
-          </span>
-          <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed">
-            DHT22 (DAT &rarr; GPIO 4), MQ-135 (AO &rarr; GPIO 35), 0.96&quot; OLED (I2C SDA:21, SCL:22), Spoilage Alarm Buzzer (GPIO 5).
-          </p>
-        </div>
-      </div>
-
       {/* Live Wireless Telemetry Packet Log Feed */}
       <div className="glass-panel p-4 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -590,7 +407,14 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
-              {packetLogs.map((log) => (
+              {packetLogs.length === 0 ? (
+                <tr>
+                  <td colSpan="5" className="py-6 text-center text-slate-400 font-sans font-medium">
+                    No telemetry packets transmitted yet. Click a preset or &quot;Broadcast Live Telemetry Packet&quot; above.
+                  </td>
+                </tr>
+              ) : (
+                packetLogs.map((log) => (
                 <tr key={log.id} className="hover:bg-white dark:hover:bg-slate-900/60 transition-colors">
                   <td className="py-2.5 px-3 text-slate-500">{log.time}</td>
                   <td className="py-2.5 px-3 font-bold text-sky-700 dark:text-sky-400">{log.node}</td>
@@ -598,7 +422,8 @@ export default function ESP32Simulator({ zones = [], onTelemetrySent, isDarkMode
                   <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 font-medium">{log.payload}</td>
                   <td className="py-2.5 px-3 text-right text-emerald-700 dark:text-emerald-400 font-black">{log.status}</td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>

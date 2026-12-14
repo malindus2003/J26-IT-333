@@ -25,6 +25,8 @@ import ActionRecommendations from './ActionRecommendations';
 
 export default function CentralExecutiveDashboard({ 
   stats, 
+  zones = [],
+  inventory = [],
   recommendations, 
   onNavigateModule, 
   onOpenAlertsCenter, 
@@ -32,12 +34,115 @@ export default function CentralExecutiveDashboard({
   isDarkMode,
   onNavigateToSpoilage
 }) {
-  const safeCount = stats?.safe_batches ?? 8;
-  const highPriorityCount = stats?.high_priority_batches ?? 3;
-  const criticalCount = stats?.critical_batches ?? 1;
-  const avgSpoilage = stats?.avg_spoilage_probability ?? 32.5;
-  const zonesWarning = stats?.zones_needing_attention ?? 1;
-  const totalZones = stats?.total_storage_zones ?? 4;
+  // Build real storage chambers from user-configured localStorage storages merged with live /api/sensors/zones telemetry
+  const displayChambers = React.useMemo(() => {
+    let savedStorages = null;
+    try {
+      const raw = localStorage.getItem('smart_restaurant_storages');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) savedStorages = parsed;
+      }
+    } catch {}
+
+    const baseList = savedStorages || (zones.length > 0 ? zones : []);
+    return baseList.map((item, idx) => {
+      const matchedZone = zones.find(z =>
+        z.id === item.zone_id ||
+        z.id === item.id ||
+        (item.name && z.name && item.name.toLowerCase().includes(z.name.toLowerCase().slice(0, 6)))
+      ) || zones[idx];
+
+      const isLive = Boolean(matchedZone?.sensor_online);
+      const rawNode = item.node_id || matchedZone?.node_id || `ESP32-NODE-0${idx + 1}`;
+      const nodeId = rawNode.replace(/\s*\((Active|Offline)\)\s*$/i, '');
+      const status = isLive ? (matchedZone?.status || item.status || 'optimal') : 'offline';
+
+      let sensorScore = 0;
+      if (isLive) {
+        const curTemp = Number(matchedZone?.current_temp ?? item.current_temp ?? 11.0);
+        const tgtTemp = Number(matchedZone?.target_temp ?? item.target_temp ?? 11.0);
+        const tempDev = Math.max(0, curTemp - tgtTemp);
+        const vocExcess = Math.max(0, Number(matchedZone?.voc ?? item.voc ?? 0.32) - 0.35);
+        const co2Excess = Math.max(0, Number(matchedZone?.co2 ?? item.co2 ?? 450) - 900);
+        const curHum = Number(matchedZone?.current_humidity ?? item.current_humidity ?? 90.0);
+        const humPenalty = curHum < 75 ? (75 - curHum) * 0.8 : (curHum > 95 ? (curHum - 95) * 2.0 : 0);
+        sensorScore = Math.min(100, Math.round(tempDev * 3.5 + vocExcess * 25.0 + (co2Excess / 1000.0) * 20.0 + humPenalty));
+      }
+
+      const cv = item.assignedProduce?.cvResult || {};
+      const visualScore = Number(cv.visual_spoilage_score ?? cv.spoilage_probability ?? cv.ripeness_percent ?? 15.0);
+      const fusedScore = Math.min(99.0, Math.round(Math.max(visualScore, (sensorScore * 0.40) + (visualScore * 0.60)) * 10) / 10);
+      const baseRsl = cv.remaining_shelf_life_hours !== undefined ? Number(cv.remaining_shelf_life_hours) : 120.0;
+      const isSpoiled = fusedScore >= 75.0 || Boolean(cv.mould_detected) || cv.risk_level === 'Critical';
+      const rslHours = isSpoiled ? 0 : Math.max(0, Math.round((baseRsl * (1 - (sensorScore / 130.0))) * 10) / 10);
+      const riskLevel = isSpoiled ? 'Critical' : (fusedScore >= 50.0 || rslHours <= 24.0 || cv.risk_level === 'High' ? 'High' : 'Low');
+
+      return {
+        id: item.id || matchedZone?.id || `chamber-${idx}`,
+        name: item.name || matchedZone?.name || `Storage ${idx + 1}`,
+        category: item.category || matchedZone?.category || 'Cold Storage',
+        nodeId,
+        isLive,
+        status,
+        targetTemp: item.target_temp ?? matchedZone?.target_temp ?? 11.0,
+        currentTemp: matchedZone?.current_temp ?? item.current_temp,
+        currentHumidity: matchedZone?.current_humidity ?? item.current_humidity,
+        voc: matchedZone?.voc ?? item.voc,
+        co2: matchedZone?.co2 ?? item.co2,
+        produceName: item.assignedProduce?.produceName || null,
+        produceImage: item.assignedProduce?.imageUrl || cv.imageUrl || null,
+        fusedScore,
+        rslHours,
+        chefAction: cv.spoilage_level_detail?.chef_action || null,
+        riskLevel,
+      };
+    });
+  }, [zones]);
+
+  const liveRecommendations = React.useMemo(() => {
+    return displayChambers
+      .filter(c => c.produceName && (c.riskLevel === 'Critical' || c.riskLevel === 'High' || (c.isLive && c.status === 'warning')))
+      .map((c, idx) => {
+        const isCritical = c.riskLevel === 'Critical';
+        const isHigh = c.riskLevel === 'High';
+        const telemetryStrip = c.isLive
+          ? `T: ${c.currentTemp ?? '--'}°C | H: ${c.currentHumidity ?? '--'}% | VOC: ${c.voc ?? '--'}ppm`
+          : `IoT Sensor Offline (${c.nodeId})`;
+
+        return {
+          id: `live-chamber-alert-${c.id}`,
+          type: isCritical ? 'FOOD_SAFETY_QUARANTINE' : (isHigh ? 'NEAR_SPOILAGE_FIFO' : 'CHAMBER_DRIFT_WARNING'),
+          category: 'Spoilage',
+          severity: isCritical ? 'critical' : (isHigh ? 'high' : 'medium'),
+          zone: c.name,
+          item_name: c.produceName,
+          image_url: c.produceImage,
+          title: isCritical
+            ? `Quarantine Hazard: ${c.produceName}`
+            : (isHigh ? `Near Spoilage Priority: ${c.produceName}` : `Chamber Drift Warning: ${c.name}`),
+          message: isCritical
+            ? `Spoilage probability reached ${c.fusedScore}%. Zero remaining shelf-life.`
+            : (isHigh ? `Spoilage index at ${c.fusedScore}% with ${c.rslHours}h remaining shelf-life.` : `Live chamber telemetry detected thermal or gas drift.`),
+          spoilage_prob: c.fusedScore,
+          rsl_hours: c.rslHours,
+          chamber_telemetry: telemetryStrip,
+          suggested_action: c.chefAction || (isCritical
+            ? `Isolate & discard ${c.produceName} from ${c.name} immediately.`
+            : `Divert ${c.produceName} to kitchen prep within ${Math.max(1, Math.round(c.rslHours))}h.`),
+          status: 'active'
+        };
+      });
+  }, [displayChambers]);
+
+  const anySensorLive = displayChambers.some(c => c.isLive);
+  const liveChambersCount = displayChambers.filter(c => c.isLive).length;
+  const totalZones = displayChambers.length;
+  const zonesWarning = displayChambers.filter(c => c.isLive && c.status === 'warning').length;
+  const safeCount = displayChambers.filter(c => c.produceName && c.riskLevel === 'Low').length;
+  const highPriorityCount = displayChambers.filter(c => c.produceName && c.riskLevel === 'High').length;
+  const criticalCount = displayChambers.filter(c => c.produceName && c.riskLevel === 'Critical').length;
+  const firstNearSpoilProduce = displayChambers.find(c => c.produceName && c.riskLevel === 'High')?.produceName;
 
   return (
     <div className="space-y-6">
@@ -76,10 +181,10 @@ export default function CentralExecutiveDashboard({
             <div>
               <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Cold Storage Nodes</span>
               <div className="text-base sm:text-lg font-black text-emerald-800 dark:text-emerald-400">
-                {totalZones} Chambers Active
+                {liveChambersCount} / {totalZones} Live
               </div>
               <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 block">
-                {zonesWarning > 0 ? `${zonesWarning} Thermal Drift` : 'All Sensors Optimal'}
+                {!anySensorLive ? 'ESP32 Sensors Offline' : (zonesWarning > 0 ? `${zonesWarning} Thermal Drift` : 'All Active Sensors Optimal')}
               </span>
             </div>
             <div>
@@ -92,9 +197,9 @@ export default function CentralExecutiveDashboard({
         </div>
       </div>
 
-      {/* Active Intelligent Alert Directives (Executive Incident Section) */}
+      {/* Active Intelligent Alert Directives (Real Chamber & CV State) */}
       <ActionRecommendations
-        recommendations={recommendations}
+        recommendations={liveRecommendations}
         onOpenAlertsCenter={onOpenAlertsCenter}
         onRefresh={onRefresh}
         onNavigateToSpoilage={onNavigateToSpoilage}
@@ -113,9 +218,15 @@ export default function CentralExecutiveDashboard({
                 <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
                   Perishable Cold Chain & Multi-Modal Spoilage Integration
                 </h3>
-                <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live IoT & CV Sync
-                </span>
+                {anySensorLive ? (
+                  <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live IoT & CV Sync
+                  </span>
+                ) : (
+                  <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" /> IoT Sensors Offline
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                 Continuous IoT microclimate telemetry & optical vision analysis feeding Smart FIFO inventory rotation and culinary diversion.
@@ -141,145 +252,81 @@ export default function CentralExecutiveDashboard({
           </div>
         </div>
 
-        {/* 4 Storage Chamber Status Cards */}
+        {/* Dynamic Storage Chamber Status Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          
-          {/* Storage 1 */}
-          <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300">
-                ESP32-NODE-01
-              </span>
-              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Optimal
-              </span>
-            </div>
-            <div>
-              <div className="text-xs font-extrabold text-slate-900 dark:text-white">Storage 1: Tropical Chiller</div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400">Target Setpoint: 11.0°C • Fruits</div>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#e1eae4] dark:border-slate-700 text-[10px]">
-              <div>
-                <span className="text-slate-400 block font-medium">Temperature</span>
-                <span className="font-bold text-slate-900 dark:text-white">11.4°C</span>
+          {displayChambers.map((chamber) => {
+            const isWarning = chamber.isLive && chamber.status === 'warning';
+            return (
+              <div
+                key={chamber.id}
+                onClick={() => onNavigateModule('spoilage')}
+                className={`p-3.5 rounded-xl border space-y-2 cursor-pointer transition-all hover:shadow-sm ${
+                  isWarning
+                    ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800/60'
+                    : 'bg-[#f8faf9] dark:bg-slate-800/80 border-[#d1ded5] dark:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded font-mono ${
+                    isWarning
+                      ? 'bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200'
+                      : (chamber.isLive
+                          ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300')
+                  }`}>
+                    {chamber.nodeId}
+                  </span>
+                  {!chamber.isLive ? (
+                    <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" /> Offline
+                    </span>
+                  ) : isWarning ? (
+                    <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                      <AlertTriangle className="h-3 w-3" /> Respiration Warning
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Optimal
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{chamber.name}</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    Target Setpoint: {chamber.targetTemp}°C • {chamber.category}
+                  </div>
+                </div>
+                <div className={`grid grid-cols-2 gap-1.5 pt-1 border-t text-[10px] ${
+                  isWarning ? 'border-amber-200 dark:border-amber-900' : 'border-[#e1eae4] dark:border-slate-700'
+                }`}>
+                  <div>
+                    <span className="text-slate-400 block font-medium">Temperature</span>
+                    <span className={`font-bold ${isWarning ? 'text-amber-950 dark:text-amber-200' : 'text-slate-900 dark:text-white'}`}>
+                      {chamber.isLive && chamber.currentTemp !== undefined ? `${chamber.currentTemp}°C` : '--°C'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block font-medium">Humidity</span>
+                    <span className={`font-bold ${isWarning ? 'text-amber-950 dark:text-amber-200' : 'text-slate-900 dark:text-white'}`}>
+                      {chamber.isLive && chamber.currentHumidity !== undefined ? `${chamber.currentHumidity}%` : '--%'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block font-medium">VOC / Ethylene</span>
+                    <span className={`font-bold ${isWarning ? 'text-amber-950 dark:text-amber-200' : 'text-slate-900 dark:text-white'}`}>
+                      {chamber.isLive && chamber.voc !== undefined ? `${chamber.voc} ppm` : '-- ppm'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block font-medium">CO₂</span>
+                    <span className={`font-bold ${isWarning ? 'text-amber-950 dark:text-amber-200' : 'text-slate-900 dark:text-white'}`}>
+                      {chamber.isLive && chamber.co2 !== undefined ? `${chamber.co2} ppm` : '-- ppm'}
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div>
-                <span className="text-slate-400 block font-medium">Humidity</span>
-                <span className="font-bold text-slate-900 dark:text-white">90.2%</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block font-medium">VOC / Ethylene</span>
-                <span className="font-bold text-slate-900 dark:text-white">0.32 ppm</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block font-medium">CO₂</span>
-                <span className="font-bold text-slate-900 dark:text-white">415 ppm</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Storage 2 */}
-          <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-teal-100 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300">
-                ESP32-NODE-02
-              </span>
-              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Optimal
-              </span>
-            </div>
-            <div>
-              <div className="text-xs font-extrabold text-slate-900 dark:text-white">Storage 2: Crisper Vault</div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400">Target Setpoint: 5.0°C • Leafy Veg</div>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#e1eae4] dark:border-slate-700 text-[10px]">
-              <div>
-                <span className="text-slate-400 block font-medium">Temperature</span>
-                <span className="font-bold text-slate-900 dark:text-white">5.2°C</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block font-medium">Humidity</span>
-                <span className="font-bold text-slate-900 dark:text-white">94.0%</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block font-medium">VOC / Ethylene</span>
-                <span className="font-bold text-slate-900 dark:text-white">0.18 ppm</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block font-medium">CO₂</span>
-                <span className="font-bold text-slate-900 dark:text-white">580 ppm</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Storage 3 */}
-          <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
-                VAULT-ROOT-03
-              </span>
-              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Optimal
-              </span>
-            </div>
-            <div>
-              <div className="text-xs font-extrabold text-slate-900 dark:text-white">Storage 3: Root Crop Vault</div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400">Target Setpoint: 3.5°C • Carrots/Roots</div>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#e1eae4] dark:border-slate-700 text-[10px]">
-              <div>
-                <span className="text-slate-400 block font-medium">Temperature</span>
-                <span className="font-bold text-slate-900 dark:text-white">3.8°C</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block font-medium">Humidity</span>
-                <span className="font-bold text-slate-900 dark:text-white">91.5%</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block font-medium">VOC / Ethylene</span>
-                <span className="font-bold text-slate-900 dark:text-white">0.12 ppm</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block font-medium">CO₂</span>
-                <span className="font-bold text-slate-900 dark:text-white">440 ppm</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Storage 4 */}
-          <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-300 dark:border-amber-800/60 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200">
-                RACK-AMB-04
-              </span>
-              <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
-                <AlertTriangle className="h-3 w-3" /> Respiration Warning
-              </span>
-            </div>
-            <div>
-              <div className="text-xs font-extrabold text-slate-900 dark:text-white">Storage 4: Ambient Kitchen Rack</div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400">Target Setpoint: 28.0°C • Fast-Prep</div>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-amber-200 dark:border-amber-900 text-[10px]">
-              <div>
-                <span className="text-amber-900/60 dark:text-amber-400/70 block font-medium">Temperature</span>
-                <span className="font-bold text-amber-950 dark:text-amber-200">30.5°C (High)</span>
-              </div>
-              <div>
-                <span className="text-amber-900/60 dark:text-amber-400/70 block font-medium">Humidity</span>
-                <span className="font-bold text-amber-950 dark:text-amber-200">81.0%</span>
-              </div>
-              <div>
-                <span className="text-amber-900/60 dark:text-amber-400/70 block font-medium">VOC / Ethylene</span>
-                <span className="font-bold text-amber-950 dark:text-amber-200">1.45 ppm</span>
-              </div>
-              <div>
-                <span className="text-amber-900/60 dark:text-amber-400/70 block font-medium">CO₂</span>
-                <span className="font-bold text-amber-950 dark:text-amber-200">1250 ppm</span>
-              </div>
-            </div>
-          </div>
-
+            );
+          })}
         </div>
 
         {/* Live Spoilage Risk Distribution & Quick Directives */}
@@ -297,7 +344,7 @@ export default function CentralExecutiveDashboard({
           </div>
 
           <div 
-            onClick={() => onNavigateToSpoilage ? onNavigateToSpoilage('Red Lady Papaya', 'assessor') : onNavigateModule('spoilage')}
+            onClick={() => onNavigateToSpoilage ? onNavigateToSpoilage(firstNearSpoilProduce || undefined, 'assessor') : onNavigateModule('spoilage')}
             className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 flex items-center gap-3 cursor-pointer hover:shadow-sm transition-all group"
           >
             <div className="h-10 w-10 rounded-xl bg-amber-200 dark:bg-amber-900 text-amber-800 dark:text-amber-200 flex items-center justify-center flex-shrink-0 font-bold">

@@ -1,11 +1,13 @@
 from fastapi import APIRouter, HTTPException
 from typing import List, Dict, Any
 from datetime import datetime
+import time
 from ..schemas import SensorReading
 from ..data.mock_data import STORAGE_ZONES, generate_sensor_history
 from ..services.firebase_service import firebase_service
 
 router = APIRouter(prefix="/api/sensors", tags=["Sensors & IoT"])
+SENSOR_ONLINE_TIMEOUT_SECONDS = 20.0
 
 @router.get("/oled-command")
 def get_physical_oled_command():
@@ -57,7 +59,17 @@ def sync_zones_to_firebase():
 @router.get("/zones")
 def get_storage_zones():
     """Retrieve all restaurant storage zones with real-time IoT metrics."""
-    return {"zones": STORAGE_ZONES}
+    now = time.time()
+    zones_with_status = []
+    for zone in STORAGE_ZONES:
+        last_ts = zone.get("last_telemetry_at")
+        sensor_online = bool(last_ts and (now - last_ts) <= SENSOR_ONLINE_TIMEOUT_SECONDS)
+        zones_with_status.append({
+            **zone,
+            "sensor_online": sensor_online,
+            "last_telemetry_at": last_ts,
+        })
+    return {"zones": zones_with_status}
 
 @router.get("/zones/{zone_id}/history")
 def get_zone_history(zone_id: str, hours: int = 24):
@@ -103,6 +115,8 @@ def ingest_esp32_telemetry(payload: SensorReading):
     zone_match["nh3"] = round(payload.nh3, 3)
     zone_match["co2"] = round(payload.co2, 1)
     zone_match["voc"] = round(payload.voc, 3)
+    if payload.source != "vision_sync":
+        zone_match["last_telemetry_at"] = time.time()
 
     # Dynamic threshold evaluation calibrated for Fruit & Vegetable storage chambers
     target_temp = zone_match.get("target_temp", 11.0)

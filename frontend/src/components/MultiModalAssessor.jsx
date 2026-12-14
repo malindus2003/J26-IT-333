@@ -57,11 +57,11 @@ const DEFAULT_FALLBACK_STORAGES = [
         visual_spoilage_score: 11.5,
         ripeness_percent: 25,
         risk_level: "Low",
-        ripeness_stage: "Fresh (Grade A - Prime Harvest)",
+        ripeness_stage: "Fresh (Prime Harvest)",
         remaining_shelf_life_hours: 115.0,
         discoloration_score: 3.2,
         texture_degradation: 6.0,
-        detected_defects: ["Intact epidermal cuticle", "Optimal chlorophyll-to-carotenoid ratio (Grade A)"]
+        detected_defects: ["Intact epidermal cuticle", "Optimal chlorophyll-to-carotenoid ratio"]
       }
     }
   }
@@ -280,16 +280,18 @@ export const calculateMultiModalFusion = (storage, cvResult, simOverride = undef
   const curHum = Number(storage?.current_humidity || 90.0);
   const humPenalty = curHum < 75 ? (75 - curHum) * 0.8 : (curHum > 95 ? (curHum - 95) * 2.0 : 0);
 
-  const sensorScore = Math.min(100, Math.round(tempPenalty + vocPenalty + co2Penalty + humPenalty));
-  const visualScore = cvResult?.visual_spoilage_score || cvResult?.spoilage_probability || cvResult?.ripeness_percent || 15.0;
+  const sensorScore = storage?.sensor_online ? Math.min(100, Math.round(tempPenalty + vocPenalty + co2Penalty + humPenalty)) : 0;
+  const visualScore = Number(cvResult?.visual_spoilage_score ?? cvResult?.spoilage_probability ?? cvResult?.ripeness_percent ?? 15.0);
 
-  const fusedScore = Math.min(99.0, Math.round(((sensorScore * 0.40) + (visualScore * 0.60)) * 10) / 10);
-  
-  const baseRsl = cvResult?.remaining_shelf_life_hours !== undefined 
+  const weightedFusion = (sensorScore * 0.40) + (visualScore * 0.60);
+  const fusedScore = Math.min(99.0, Math.round(Math.max(visualScore, weightedFusion) * 10) / 10);
+
+  const baseRsl = cvResult?.remaining_shelf_life_hours !== undefined
     ? Number(cvResult.remaining_shelf_life_hours)
     : 120.0;
-  const dynamicHours = Math.max(1.0, Math.round((baseRsl * (1 - (sensorScore / 130.0))) * 10) / 10);
-  const fusedRsl = fusedScore >= 75.0 ? 0.0 : dynamicHours;
+  const dynamicHours = Math.max(0.0, Math.round((baseRsl * (1 - (sensorScore / 130.0))) * 10) / 10);
+  const isSpoiled = fusedScore >= 75.0 || Boolean(cvResult?.mould_detected) || cvResult?.risk_level === 'Critical';
+  const fusedRsl = isSpoiled ? 0.0 : dynamicHours;
 
   return { fusedScore, fusedRsl, sensorScore, visualScore };
 };
@@ -702,9 +704,6 @@ export default function MultiModalAssessor({ currentVisionFeatures, selectedZone
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                Chamber Category: <span className="font-semibold text-slate-800 dark:text-slate-200">{activeStorage.category}</span> • Hardware Node: <span className="font-mono text-emerald-700 dark:text-emerald-400">{activeStorage.node_id}</span>
-              </p>
             </div>
           </div>
 
@@ -714,7 +713,9 @@ export default function MultiModalAssessor({ currentVisionFeatures, selectedZone
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Live Spoilage Index</span>
               <div className="flex items-baseline gap-1.5">
                 <span className={`text-xl sm:text-2xl font-black ${
-                  effectiveSpoilageScore >= 70 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
+                  effectiveSpoilageScore >= 70
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : (effectiveSpoilageScore >= 40 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400')
                 }`}>
                   {effectiveSpoilageScore}%
                 </span>
@@ -739,26 +740,6 @@ export default function MultiModalAssessor({ currentVisionFeatures, selectedZone
             ───────────────────────────────────────────────────────────── */}
         {isNearSpoil && activeDirective ? (
           <div className="space-y-4 animate-fade-in">
-            
-            {/* Urgent Divert Alert Header */}
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 flex items-start justify-between gap-3 shadow-xs">
-              <div className="flex items-start gap-3">
-                <div className="p-2 rounded-xl bg-amber-200/80 dark:bg-amber-900 text-amber-900 dark:text-amber-200 flex-shrink-0 mt-0.5">
-                  <Flame className="h-5 w-5 animate-pulse" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-black text-amber-950 dark:text-amber-100 flex items-center gap-2">
-                    <span>Spoilage Threshold Reached ({effectiveSpoilageScore}%) — Immediate Culinary Divert Prescribed!</span>
-                  </h4>
-                  <p className="text-xs text-amber-900/90 dark:text-amber-300 font-medium mt-0.5 leading-relaxed">
-                    {activeDirective.chefDirective}
-                  </p>
-                </div>
-              </div>
-
-
-            </div>
-
             {/* Generated Chef Recipe Directives Card */}
             <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-800/90 border border-emerald-300 dark:border-emerald-700/80 shadow-md space-y-4">
               
@@ -832,12 +813,6 @@ export default function MultiModalAssessor({ currentVisionFeatures, selectedZone
                     </div>
                   ))}
                 </div>
-              </div>
-
-              {/* Storage & Preservation Tip */}
-              <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-950 dark:text-emerald-200">
-                <span className="font-black text-emerald-900 dark:text-emerald-300">Preservation Note: </span>
-                {activeDirective.storageTip}
               </div>
 
             </div>

@@ -65,6 +65,9 @@ def _build_produce_response(results: Dict[str, Any], category: str, source: str 
         # Model A: Fruit & Vegetable Identification
         "identification": {
             "species": results.get("species_identity", results.get("identified_produce", "Unknown")),
+            "full_name": results.get("produce_full_name", results.get("identified_produce", "Unknown")),
+            "display_name": results.get("produce_display_name", results.get("identified_produce", "Unknown")),
+            "detected_objects": results.get("detected_objects", []),
             "confidence": results.get("produce_confidence", 0.0),
             "is_supported": results.get("is_supported_produce", False),
             "scientific_name": results.get("scientific_name", ""),
@@ -85,7 +88,8 @@ def _build_produce_response(results: Dict[str, Any], category: str, source: str 
             "is_uncertain": results.get("is_uncertain", False),
             "mould_detected": results.get("mould_detected", False),
             "mould_confidence": results.get("mould_confidence", 0.0),
-            "detected_defects": results.get("defect_types", ["None"])
+            "detected_defects": results.get("defect_types", ["None"]),
+            "physical_changes": results.get("physical_changes", [])
         },
 
         # Model C: Remaining Shelf-Life Estimation (in Days & Hours)
@@ -111,6 +115,7 @@ def _build_produce_response(results: Dict[str, Any], category: str, source: str 
             "surface_analysis": results.get("surface_analysis", {}),
             "color_profile_analysis": results.get("color_profile_analysis", {}),
             "bounding_boxes": results.get("bounding_boxes", []),
+            "physical_changes": results.get("physical_changes", []),
             "mould_coverage_pct": results.get("mould_coverage", 0.0),
             "discoloration_score": results.get("discoloration_score", 0.0),
             "texture_degradation_pct": results.get("texture_degradation", 0.0),

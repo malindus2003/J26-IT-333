@@ -75,7 +75,7 @@ const SAMPLE_PRESETS = [
     container: "Container #C-101 (Zone 1: Fruit Chiller 11°C)",
     imageUrl: "/images/specimens/banana_fresh.jpg",
     remoteFallbackUrl: "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=600&auto=format&fit=crop&q=80",
-    ripeness_stage: "Fresh (Grade A - Prime Harvest)",
+    ripeness_stage: "Fresh (Prime Harvest)",
     ripeness_percent: 25,
     visual_spoilage_score: 11.5,
     risk_level: "Low",
@@ -87,7 +87,7 @@ const SAMPLE_PRESETS = [
     remaining_shelf_life_hours: 115.0,
     detected_defects: [
       "Intact epidermal cuticle",
-      "Optimal chlorophyll-to-carotenoid ratio (Grade A)"
+      "Optimal chlorophyll-to-carotenoid ratio"
     ],
     bounding_boxes: [
       { label: "PRIME INTACT PEEL", type: "fresh", x: 22, y: 20, width: 56, height: 60, color: "#10b981" }
@@ -105,7 +105,7 @@ const SAMPLE_PRESETS = [
     container: "Container #C-102 (Zone 4: Ambient Kitchen Rack)",
     imageUrl: "/images/specimens/banana_overripe.jpg",
     remoteFallbackUrl: "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=600&auto=format&fit=crop&q=80",
-    ripeness_stage: "Ripe / Good (Grade B - High Ethylene)",
+    ripeness_stage: "Ripe / Good (High Ethylene)",
     ripeness_percent: 75,
     visual_spoilage_score: 68.0,
     risk_level: "High",
@@ -166,7 +166,7 @@ const SAMPLE_PRESETS = [
     container: "Container #C-107 (Zone 1: Fruit Chiller 4°C)",
     imageUrl: "/images/specimens/strawberry_fresh.jpg",
     remoteFallbackUrl: "https://images.unsplash.com/photo-1464965911861-746a04b4bca6?w=600&auto=format&fit=crop&q=80",
-    ripeness_stage: "Ripe / Optimal (Grade A)",
+    ripeness_stage: "Ripe / Optimal",
     ripeness_percent: 15,
     visual_spoilage_score: 8.5,
     risk_level: "Low",
@@ -197,7 +197,7 @@ const SAMPLE_PRESETS = [
     container: "Container #C-104 (Quarantine Vault)",
     imageUrl: "/images/specimens/strawberries_mould.jpg",
     remoteFallbackUrl: "https://images.unsplash.com/photo-1543158181-e6f9f6712055?w=600&auto=format&fit=crop&q=80",
-    ripeness_stage: "Spoiled / Rotten (Grade F)",
+    ripeness_stage: "Spoiled / Rotten",
     ripeness_percent: 98,
     visual_spoilage_score: 92.5,
     risk_level: "Critical",
@@ -228,7 +228,7 @@ const SAMPLE_PRESETS = [
     container: "Container #C-103 (Zone 1: Tropical Fruit Chiller)",
     imageUrl: "/images/specimens/mango_ripe.jpg",
     remoteFallbackUrl: "https://images.unsplash.com/photo-1553279768-865429fa0078?w=600&auto=format&fit=crop&q=80",
-    ripeness_stage: "Ripe / Good (Grade B - Peak Flavour)",
+    ripeness_stage: "Ripe / Good (Peak Flavour)",
     ripeness_percent: 78,
     visual_spoilage_score: 32.0,
     risk_level: "Low",
@@ -382,7 +382,7 @@ const DEFAULT_SYSTEM_STORAGES = [
     co2: 415.0,
     nh3: 0.02,
     status: "optimal",
-    node_id: "ESP32-NODE-01 (Active)",
+    node_id: "ESP32-NODE-01",
     assignedProduce: {
       presetId: "banana_embul_fresh",
       produceName: "Embul Banana (Ambul Kesel)",
@@ -450,13 +450,17 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
     target_temp: "4.0",
     target_humidity: "85",
     node_id: "",
-    preset_id: "lettuce_crisp"
+    preset_id: "lettuce_crisp",
+    quantity_kg: "10",
+    unit_price_lkr: "450"
   });
 
     const handleAddStorage = (e) => {
     e.preventDefault();
     if (!newStorageForm.name.trim()) return;
     const selectedPreset = SAMPLE_PRESETS.find(p => p.id === newStorageForm.preset_id) || SAMPLE_PRESETS[5] || SAMPLE_PRESETS[0];
+    const qtyKg = Math.max(0, parseFloat(newStorageForm.quantity_kg) || 0);
+    const unitPrice = Math.max(0, parseFloat(newStorageForm.unit_price_lkr) || 0);
     const newStorage = {
       id: `storage-${Date.now()}`,
       name: newStorageForm.name.trim(),
@@ -473,6 +477,10 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
         produceName: selectedPreset.name,
         category: selectedPreset.category,
         imageUrl: selectedPreset.imageUrl,
+        quantity_kg: qtyKg,
+        unit_price_lkr: unitPrice,
+        quantity: qtyKg > 0 ? `${qtyKg} kg` : "Not set",
+        stock_valuation_lkr: Math.round(qtyKg * unitPrice),
         cvResult: selectedPreset
       }
     };
@@ -499,7 +507,9 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
       target_temp: "4.0",
       target_humidity: "85",
       node_id: "",
-      preset_id: "lettuce_crisp"
+      preset_id: "lettuce_crisp",
+      quantity_kg: "10",
+      unit_price_lkr: "450"
     });
   };
 
@@ -527,7 +537,9 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
     target_humidity: "85",
     current_humidity: "85",
     node_id: "",
-    preset_id: ""
+    preset_id: "",
+    quantity_kg: "",
+    unit_price_lkr: ""
   });
   const [storageToDelete, setStorageToDelete] = useState(null);
 
@@ -597,7 +609,8 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
           humidity: newHum,
           voc: newVoc,
           co2: newCo2,
-          nh3: isCritical ? 0.045 : 0.015
+          nh3: isCritical ? 0.045 : 0.015,
+          source: "vision_sync"
         };
 
         return {
@@ -608,6 +621,7 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
           co2: newCo2,
           status: newStatus,
           assignedProduce: {
+            ...s.assignedProduce,
             presetId: presetOrCvResult.id || s.assignedProduce?.presetId || null,
             produceName: presetOrCvResult.identified_produce || presetOrCvResult.name || s.assignedProduce?.produceName || "Produce",
             category: presetOrCvResult.category || s.assignedProduce?.category || "Fruits",
@@ -648,7 +662,9 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
       target_humidity: String(storage.target_humidity ?? 85.0),
       current_humidity: String(storage.current_humidity ?? storage.target_humidity ?? 85.0),
       node_id: storage.node_id || "",
-      preset_id: insp.presetId || SAMPLE_PRESETS[0].id
+      preset_id: insp.presetId || SAMPLE_PRESETS[0].id,
+      quantity_kg: storage.assignedProduce?.quantity_kg !== undefined ? String(storage.assignedProduce.quantity_kg) : "",
+      unit_price_lkr: storage.assignedProduce?.unit_price_lkr !== undefined ? String(storage.assignedProduce.unit_price_lkr) : ""
     });
   };
 
@@ -657,17 +673,26 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
     if (!editingStorage || !editStorageForm.name.trim()) return;
 
     const chosenPreset = SAMPLE_PRESETS.find(p => p.id === editStorageForm.preset_id);
+    const qtyKg = Math.max(0, parseFloat(editStorageForm.quantity_kg) || 0);
+    const unitPrice = Math.max(0, parseFloat(editStorageForm.unit_price_lkr) || 0);
 
     const updated = storages.map(s => {
       if (s.id === editingStorage.id) {
         const currentInsp = getStorageInspection(s);
-        const newInsp = chosenPreset ? {
+        const baseInsp = chosenPreset ? {
           presetId: chosenPreset.id,
           produceName: chosenPreset.name,
           category: chosenPreset.category,
           imageUrl: chosenPreset.imageUrl,
           cvResult: chosenPreset
         } : currentInsp;
+        const newInsp = {
+          ...baseInsp,
+          quantity_kg: qtyKg,
+          unit_price_lkr: unitPrice,
+          quantity: qtyKg > 0 ? `${qtyKg} kg` : "Not set",
+          stock_valuation_lkr: Math.round(qtyKg * unitPrice)
+        };
 
         return {
           ...s,
@@ -778,6 +803,7 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
 
     // Live IoT Telemetry Synchronization State
   const [isSyncingSensors, setIsSyncingSensors] = useState(false);
+  const [isBackendReachable, setIsBackendReachable] = useState(true);
   const [lastSensorSyncTime, setLastSensorSyncTime] = useState(() => new Date().toLocaleTimeString());
   const [isSensorModalOpen, setIsSensorModalOpen] = useState(false);
   const [sensorUpdateForm, setSensorUpdateForm] = useState({
@@ -811,6 +837,8 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
         const newCo2 = matchedZone.co2 !== undefined ? Number(matchedZone.co2) : storage.co2;
         const newNh3 = matchedZone.nh3 !== undefined ? Number(matchedZone.nh3) : storage.nh3;
         const newStatus = matchedZone.status || storage.status;
+        const newSensorOnline = Boolean(matchedZone.sensor_online);
+        const newLastTelemetryAt = matchedZone.last_telemetry_at ?? null;
 
         if (
           storage.current_temp !== newTemp ||
@@ -818,7 +846,9 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
           storage.voc !== newVoc ||
           storage.co2 !== newCo2 ||
           storage.nh3 !== newNh3 ||
-          storage.status !== newStatus
+          storage.status !== newStatus ||
+          Boolean(storage.sensor_online) !== newSensorOnline ||
+          storage.last_telemetry_at !== newLastTelemetryAt
         ) {
           changed = true;
           return {
@@ -828,7 +858,9 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
             voc: newVoc,
             co2: newCo2,
             nh3: newNh3,
-            status: newStatus
+            status: newStatus,
+            sensor_online: newSensorOnline,
+            last_telemetry_at: newLastTelemetryAt
           };
         }
         return storage;
@@ -849,11 +881,12 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
     try {
       const res = await axios.get("http://localhost:8000/api/sensors/zones");
       if (res.data?.zones) {
+        setIsBackendReachable(true);
         updateStoragesWithLiveTelemetry(res.data.zones);
         setLastSensorSyncTime(new Date().toLocaleTimeString());
       }
     } catch (err) {
-      // silent fallback
+      setIsBackendReachable(false);
     } finally {
       setIsSyncingSensors(false);
     }
@@ -1242,6 +1275,9 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
         setCvResult(prev => ({
           ...prev,
           bounding_boxes: [],
+          detected_objects: [],
+          produce_full_name: null,
+          produce_display_name: null,
           identified_produce: "Analyzing Specimen..."
         }));
         await runBackendAnalysis(dataUrl, cvResult?.category || "Fruits");
@@ -1294,6 +1330,9 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
     setCvResult(prev => ({
       ...prev,
       bounding_boxes: [],
+      detected_objects: [],
+      produce_full_name: null,
+      produce_display_name: null,
       identified_produce: "Analyzing Specimen..."
     }));
     runBackendAnalysis(dataUrl, cvResult?.category || "Fruits");
@@ -1314,7 +1353,8 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
       setCvResult(feat);
       updateActiveStorageInspection(feat, imageDataUrl);
       if (feat.identified_produce) {
-        setCurrentContainerName(`Detected: ${feat.identified_produce} (${feat.category || targetCategory})`);
+        const displayLabel = feat.produce_display_name || feat.identified_produce;
+        setCurrentContainerName(`Detected: ${displayLabel} (${feat.category || targetCategory})`);
       }
       fetchHistory();
       if (onInspectionComplete) {
@@ -1340,7 +1380,8 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
       const res = await axios.post("http://localhost:8000/api/vision/esp32/capture", {
         camera_url: targetUrl,
         category: cvResult?.category || "Fruits",
-        container_id: "ESP32-CAM Container Node"
+        container_id: "ESP32-CAM Container Node",
+        expected_produce: targetProduceSelection && targetProduceSelection !== "auto" ? targetProduceSelection : null
       });
       const data = res.data;
       const feat = data.features || data;
@@ -1351,7 +1392,8 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
       } else {
         updateActiveStorageInspection(feat, previewImage);
       }
-      setCurrentContainerName(`ESP32-CAM: ${feat.identified_produce || "Live Capture"} (${feat.category || "Produce"})`);
+      const displayLabel = feat.produce_display_name || feat.identified_produce || "Live Capture";
+      setCurrentContainerName(`ESP32-CAM: ${displayLabel} (${feat.category || "Produce"})`);
       setSelectedPresetId(null);
       setEsp32LastCaptureTime(new Date().toLocaleTimeString());
       fetchHistory();
@@ -1458,21 +1500,6 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setIsEncyclopediaModalOpen(true);
-              fetchEncyclopedia(encyclopediaCategory, encyclopediaSearch);
-            }}
-            className="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-700/20 transition-all cursor-pointer active:scale-95"
-            title="Open Produce Encyclopedia with Surface & Color Criteria for 47 Fruits & Vegetables"
-          >
-            <BookOpen className="h-4 w-4 text-emerald-200" />
-            <span>Produce Encyclopedia</span>
-            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-900/90 text-emerald-200 font-mono font-bold">47</span>
-          </button>
-        </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsEsp32ModalOpen(true)}
@@ -1584,27 +1611,47 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                   </div>
                 </div>
 
-                {/* Telemetry Summary Bar */}
-                <div className="grid grid-cols-3 gap-1.5 py-1.5 px-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                  <div className="flex items-center gap-1">
-                    <Thermometer className="h-3 w-3 text-rose-500" />
-                    <span>{storage.current_temp}°C</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Droplets className="h-3 w-3 text-sky-500" />
-                    <span>{storage.current_humidity}%</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold truncate">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    <span className="truncate">{storage.status}</span>
-                  </div>
-                </div>
+                {/* Telemetry Summary Bar & Hardware Node Status */}
+                {(() => {
+                  const baseNodeId = (storage.node_id || "ESP32-NODE-01").replace(/\s*\((Active|Offline)\)\s*$/i, "");
+                  const isNodeLive = isBackendReachable && Boolean(storage.sensor_online);
+                  return (
+                    <>
+                      <div className="grid grid-cols-3 gap-1.5 py-1.5 px-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                        <div className="flex items-center gap-1">
+                          <Thermometer className="h-3 w-3 text-rose-500" />
+                          <span>{isNodeLive ? `${storage.current_temp}°C` : '--°C'}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Droplets className="h-3 w-3 text-sky-500" />
+                          <span>{isNodeLive ? `${storage.current_humidity}%` : '--%'}</span>
+                        </div>
+                        <div className={`flex items-center gap-1 font-bold truncate ${isNodeLive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${isNodeLive ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                          <span className="truncate">{isNodeLive ? storage.status : 'offline'}</span>
+                        </div>
+                      </div>
 
-                {/* Hardware Node Badge */}
-                <div className="mt-2 flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                  <span>Hardware Node:</span>
-                  <span className="text-emerald-700 dark:text-emerald-400 font-mono text-[9px]">{storage.node_id}</span>
-                </div>
+                      <div className="mt-2 flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                        <span>Hardware Node:</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-slate-700 dark:text-slate-300 font-mono text-[9px]">{baseNodeId}</span>
+                          {isNodeLive ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              <span>Live</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                              <span>Offline</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {/* Assigned Produce Pill */}
                 <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[10px]">
@@ -1755,6 +1802,37 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                 </select>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 block">
+                    Quantity (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    placeholder="e.g. 15"
+                    value={newStorageForm.quantity_kg}
+                    onChange={(e) => setNewStorageForm({ ...newStorageForm, quantity_kg: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 block">
+                    Unit Price (Rs./kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="10"
+                    min="0"
+                    placeholder="e.g. 450"
+                    value={newStorageForm.unit_price_lkr}
+                    onChange={(e) => setNewStorageForm({ ...newStorageForm, unit_price_lkr: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
               <div className="pt-2 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
@@ -1876,6 +1954,37 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                   onChange={(e) => setEditStorageForm({ ...editStorageForm, node_id: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-emerald-600 font-mono"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 block">
+                    Quantity (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    placeholder="e.g. 15"
+                    value={editStorageForm.quantity_kg}
+                    onChange={(e) => setEditStorageForm({ ...editStorageForm, quantity_kg: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 block">
+                    Unit Price (Rs./kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="10"
+                    min="0"
+                    placeholder="e.g. 450"
+                    value={editStorageForm.unit_price_lkr}
+                    onChange={(e) => setEditStorageForm({ ...editStorageForm, unit_price_lkr: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2.5">
@@ -2071,7 +2180,7 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                     Update Chamber Sensor Telemetry
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {activeStorage?.name} • Node ID: {activeStorage?.node_id || "ESP32-NODE-01"}
+                    {activeStorage?.name} • Node ID: {(activeStorage?.node_id || "ESP32-NODE-01").replace(/\s*\((Active|Offline)\)\s*$/i, "")}
                   </p>
                 </div>
               </div>
@@ -2270,19 +2379,6 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleToggleSimulation}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer shadow-2xs ${
-                simulationSpoilageOverride !== null
-                  ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-600'
-                  : 'bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-700'
-              }`}
-              title="Toggle simulated ~75% spoilage trigger to test Fresh vs Spoiled output"
-            >
-              <Flame className="h-3.5 w-3.5" />
-              <span>{simulationSpoilageOverride !== null ? "Reset to Live Data" : "Test ~75% Spoilage"}</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setSelectedStorageId(null)}
               className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shadow-2xs"
               title="Close Chamber Inspection"
@@ -2305,30 +2401,77 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
               <Camera className="h-4 w-4 text-emerald-700 dark:text-emerald-400 flex-shrink-0" />
               <span>Unit 1: Optical Computer Vision Scanner</span>
             </span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-700">
-              Camera Feed
-            </span>
+            {(isCameraActive || esp32AutoPoll) ? (
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 shadow-2xs flex-shrink-0">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span>Live</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700 shadow-2xs flex-shrink-0">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                <span>Camera Offline</span>
+              </span>
+            )}
           </div>
 
           {/* Identified Produce & AI Confidence */}
           {cvResult && cvResult.identified_produce && (
-            <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 shadow-2xs flex items-center justify-between">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-2xl p-1 bg-slate-50 dark:bg-slate-800 rounded-lg flex-shrink-0">
-                  {cvResult.produce_icon || "🍎"}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-black text-slate-900 dark:text-white truncate">
-                    {cvResult.identified_produce}
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    {cvResult.category || "Produce"} • Lifecycle: {cvResult.ripeness_stage}
+            <div className={`p-2.5 rounded-xl bg-white dark:bg-slate-900 shadow-2xs space-y-2 border ${
+              cvResult.is_supported_produce === false
+                ? "border-amber-300 dark:border-amber-700"
+                : "border-emerald-300 dark:border-emerald-700"
+            }`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-2xl p-1 bg-slate-50 dark:bg-slate-800 rounded-lg flex-shrink-0">
+                    {cvResult.produce_icon || "🍎"}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                        {cvResult.produce_display_name || cvResult.produce_full_name || cvResult.identified_produce}
+                      </span>
+                      <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-wide ${
+                        (cvResult.category || "").toLowerCase().includes("veg")
+                          ? "bg-teal-100 text-teal-800 dark:bg-teal-900/60 dark:text-teal-200"
+                          : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"
+                      }`}>
+                        {cvResult.category || "Produce"}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                      {cvResult.scientific_name ? (
+                        <><span className="italic">{cvResult.scientific_name}</span> • </>
+                      ) : null}
+                      Lifecycle: {(cvResult.ripeness_stage || "").replace(/\s*\(Grade\s+[A-F][^)]*\)/gi, "").replace(/\s*\/\s*Grade\s+[A-F]/gi, "")}
+                    </div>
                   </div>
                 </div>
+                <span className={`text-xs font-black px-2 py-0.5 rounded-full border font-mono flex-shrink-0 ${
+                  cvResult.is_supported_produce === false
+                    ? "bg-amber-100 dark:bg-amber-900 text-amber-900 dark:text-amber-100 border-amber-300"
+                    : "bg-emerald-100 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 border-emerald-300"
+                }`}>
+                  {cvResult.produce_confidence ?? 0}% Conf.
+                </span>
               </div>
-              <span className="text-xs font-black px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 border border-emerald-300 font-mono">
-                {cvResult.produce_confidence || 96.5}% Conf.
-              </span>
+              {cvResult.detected_objects && cvResult.detected_objects.length > 1 && (
+                <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                    Detected ({cvResult.detected_objects.length}):
+                  </span>
+                  {cvResult.detected_objects.map((obj, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700"
+                    >
+                      <span>{obj.icon || "🥗"}</span>
+                      <span>{obj.species}</span>
+                      <span className="text-emerald-700 dark:text-emerald-400 font-mono">{obj.confidence}%</span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -2343,15 +2486,44 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                 className="w-full h-full object-cover"
               />
             ) : previewImage ? (
-              <img
-                src={previewImage}
-                alt="Chamber Inspection Feed"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src = getFallbackSvg(cvResult?.name || 'Produce', cvResult?.category || 'Produce', cvResult?.icon || '🍎');
-                }}
-                className="w-full h-full object-cover"
-              />
+              <div className="relative inline-flex items-center justify-center max-w-full max-h-full">
+                <img
+                  src={previewImage}
+                  alt="Chamber Inspection Feed"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = getFallbackSvg(cvResult?.name || 'Produce', cvResult?.category || 'Produce', cvResult?.icon || '🍎');
+                  }}
+                  className="block max-w-full max-h-64 sm:max-h-72 w-auto h-auto select-none"
+                />
+                {/* Bounding box overlays aligned strictly to rendered specimen bounds */}
+                {!analyzing && cvResult?.bounding_boxes?.map((box, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      position: 'absolute',
+                      left: `${box.x}%`,
+                      top: `${box.y}%`,
+                      width: `${box.width}%`,
+                      height: `${box.height}%`,
+                      borderColor: box.color,
+                      borderWidth: '2px',
+                      borderStyle: 'dashed',
+                      backgroundColor: `${box.color}22`
+                    }}
+                    className="pointer-events-none rounded transition-all"
+                  >
+                    <span
+                      style={{ backgroundColor: box.color }}
+                      className={`absolute left-0 px-1.5 py-0.2 text-[9px] font-black text-white rounded uppercase tracking-wider whitespace-nowrap ${
+                        box.y < 8 ? "top-0.5" : "-top-5"
+                      }`}
+                    >
+                      {box.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
             ) : (
               <div className="text-slate-400 text-xs font-bold">No Image Available</div>
             )}
@@ -2364,94 +2536,73 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                 <span className="text-[10px] text-slate-300">Running rot detection, colour index & mould inspection</span>
               </div>
             )}
-
-            {/* Bounding box overlays */}
-            {!isCameraActive && !analyzing && cvResult?.bounding_boxes?.map((box, i) => (
-              <div
-                key={i}
-                style={{
-                  position: 'absolute',
-                  left: `${box.x}%`,
-                  top: `${box.y}%`,
-                  width: `${box.width}%`,
-                  height: `${box.height}%`,
-                  borderColor: box.color,
-                  borderWidth: '2px',
-                  borderStyle: 'dashed',
-                  backgroundColor: `${box.color}22`
-                }}
-                className="pointer-events-none rounded transition-all"
-              >
-                <span 
-                  style={{ backgroundColor: box.color }}
-                  className="absolute -top-5 left-0 px-1.5 py-0.2 text-[9px] font-black text-white rounded uppercase tracking-wider"
-                >
-                  {box.label}
-                </span>
-              </div>
-            ))}
           </div>
 
 
-          {/* Surface Texture, Color & Spoilage Progression Diagnostics */}
+          {/* Surface & Spoilage Diagnostics */}
           {cvResult && (
             <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
               <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-800">
                 <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <Sliders className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>Surface & Color Diagnostics</span>
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                  {cvResult.surface_analysis?.texture_type || "Intact Epidermis"}
+                  <span>Spoilage &amp; Defect Diagnostics</span>
                 </span>
               </div>
 
-              {/* Surface Texture & Tactile Details */}
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60">
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">Surface Texture</div>
-                  <div className="font-bold text-slate-800 dark:text-slate-200 truncate">
-                    {cvResult.surface_analysis?.texture_type || "Smooth Cuticle"}
-                  </div>
-                  <div className="text-[9px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
-                    {cvResult.surface_analysis?.tactile_feel || "Firm and resilient peel"}
-                  </div>
-                </div>
-
-                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60">
-                  <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">Color Profile</div>
-                  <div className="font-bold text-slate-800 dark:text-slate-200 truncate">
-                    {cvResult.color_profile_analysis?.primary_hue || "Varietal Pigment"}
-                  </div>
-                  <div className="text-[9px] text-emerald-700 dark:text-emerald-400 font-semibold mt-0.5 truncate">
-                    {cvResult.color_profile_analysis?.color_congruence || "Normal Spectrum"}
-                  </div>
-                </div>
-              </div>
-
-              {/* Biological Spoilage Stage & Pathogen Watch */}
+              {/* Spoilage Stage & Chef Action */}
               <div className="p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 space-y-1">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="font-extrabold text-emerald-900 dark:text-emerald-300">
-                    Spoilage Level: {cvResult.spoilage_level_detail?.stage_name || (visualScore > 75 ? "Spoiled / Quarantine" : (visualScore > 50 ? "Overripe ~75%" : "Optimal Fresh"))}
-                  </span>
-                  <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold">
-                    Score: {visualScore}%
-                  </span>
+                <div className="text-[10px] font-extrabold text-emerald-900 dark:text-emerald-300">
+                  Spoilage Level: {(cvResult.spoilage_level_detail?.stage_name || (visualScore > 75 ? "Spoiled / Quarantine" : (visualScore > 50 ? "Overripe ~75%" : "Optimal Fresh"))).replace(/\s*\/\s*Grade\s+[A-F]/gi, "").replace(/\s*\(Grade\s+[A-F][^)]*\)/gi, "")}
                 </div>
-                <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-tight">
-                  {cvResult.spoilage_level_detail?.visual_cues || "Epidermal peel intact without necrotic rot spots. Cellular turgor pressure within optimal freshness threshold."}
-                </p>
-                {cvResult.spoilage_level_detail?.common_pathogens && (
-                  <div className="text-[9px] text-rose-700 dark:text-rose-400 font-semibold flex items-center gap-1">
-                    <ShieldAlert className="h-3 w-3 flex-shrink-0" />
-                    <span>Pathogen Watch: {cvResult.spoilage_level_detail.common_pathogens}</span>
-                  </div>
-                )}
                 {cvResult.spoilage_level_detail?.chef_action && (
-                  <div className="text-[9px] text-amber-800 dark:text-amber-300 font-medium bg-amber-100/60 dark:bg-amber-950/60 p-1 rounded border border-amber-300/40">
+                  <div className="text-[10px] text-amber-800 dark:text-amber-300 font-medium bg-amber-100/60 dark:bg-amber-950/60 p-1.5 rounded border border-amber-300/40">
                     👨‍🍳 {cvResult.spoilage_level_detail.chef_action}
                   </div>
+                )}
+              </div>
+
+              {/* Detected Spoiled Areas, Moulds & Physical Changes */}
+              <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-extrabold text-slate-800 dark:text-slate-100">
+                    Detected Defects &amp; Spoiled Patches
+                  </span>
+                  <span className={`font-mono font-bold px-1.5 py-0.2 rounded-full ${
+                    (cvResult.physical_changes?.length > 0 || cvResult.mould_detected)
+                      ? "bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300"
+                      : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                  }`}>
+                    {(cvResult.physical_changes?.length > 0 || cvResult.mould_detected)
+                      ? `${cvResult.defect_surface_area_percent || 0}% Affected`
+                      : "0% Intact"}
+                  </span>
+                </div>
+                {cvResult.physical_changes && cvResult.physical_changes.length > 0 ? (
+                  <div className="space-y-1">
+                    {cvResult.physical_changes.map((pc, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between gap-2 p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            style={{ backgroundColor: pc.color || "#ef4444" }}
+                            className="w-2 h-2 rounded-full flex-shrink-0"
+                          />
+                          <span className="text-[10px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {pc.label}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono font-black text-rose-700 dark:text-rose-400 flex-shrink-0">
+                          {pc.area_percent}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">
+                    No visible mould colonies, rot, bruises, or wrinkling detected.
+                  </p>
                 )}
               </div>
             </div>
@@ -2599,37 +2750,55 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
 
         {/* UNIT 2: IoT Environmental Telemetry Array (Right Side) */}
         {(() => {
-          const displayTemp = simulationSpoilageOverride !== null
-            ? (simulationSpoilageOverride >= 70 ? 20.9 : 11.4)
-            : (activeStorage?.current_temp !== undefined ? activeStorage.current_temp : 11.4);
+          const isSensorLive = isBackendReachable && Boolean(activeStorage?.sensor_online);
+          const displayTemp = isSensorLive
+            ? (simulationSpoilageOverride !== null
+                ? (simulationSpoilageOverride >= 70 ? 20.9 : 11.4)
+                : (activeStorage?.current_temp !== undefined ? activeStorage.current_temp : 11.4))
+            : null;
 
-          const displayHum = simulationSpoilageOverride !== null
-            ? (simulationSpoilageOverride >= 70 ? 73.0 : 90.0)
-            : (activeStorage?.current_humidity !== undefined ? activeStorage.current_humidity : 90.0);
+          const displayHum = isSensorLive
+            ? (simulationSpoilageOverride !== null
+                ? (simulationSpoilageOverride >= 70 ? 73.0 : 90.0)
+                : (activeStorage?.current_humidity !== undefined ? activeStorage.current_humidity : 90.0))
+            : null;
 
-          const displayVoc = simulationSpoilageOverride !== null
-            ? (simulationSpoilageOverride >= 70 ? 0.88 : (activeStorage?.voc !== undefined ? activeStorage.voc : 0.18))
-            : (activeStorage?.voc !== undefined ? activeStorage.voc : 0.18);
+          const displayVoc = isSensorLive
+            ? (simulationSpoilageOverride !== null
+                ? (simulationSpoilageOverride >= 70 ? 0.88 : (activeStorage?.voc !== undefined ? activeStorage.voc : 0.18))
+                : (activeStorage?.voc !== undefined ? activeStorage.voc : 0.18))
+            : null;
 
-          const displayCo2 = simulationSpoilageOverride !== null
-            ? (simulationSpoilageOverride >= 70 ? 1250 : (activeStorage?.co2 || 415))
-            : (activeStorage?.co2 || 415);
+          const displayCo2 = isSensorLive
+            ? (simulationSpoilageOverride !== null
+                ? (simulationSpoilageOverride >= 70 ? 1250 : (activeStorage?.co2 || 415))
+                : (activeStorage?.co2 || 415))
+            : null;
 
-          const isSpoiledChamber = (simulationSpoilageOverride !== null && simulationSpoilageOverride >= 70) ||
-            (cvResult?.visual_spoilage_score >= 60 || cvResult?.risk_level === 'Critical' || cvResult?.mould_detected || displayVoc > 0.60);
+          const isSpoiledChamber = isSensorLive && (
+            (simulationSpoilageOverride !== null && simulationSpoilageOverride >= 70) ||
+            (cvResult?.visual_spoilage_score >= 60 || cvResult?.risk_level === 'Critical' || cvResult?.mould_detected || displayVoc > 0.60)
+          );
 
-          const isWarningChamber = !isSpoiledChamber && (
+          const isWarningChamber = isSensorLive && !isSpoiledChamber && (
             (simulationSpoilageOverride !== null && simulationSpoilageOverride >= 45) ||
             cvResult?.visual_spoilage_score >= 45 || cvResult?.risk_level === 'High' || displayVoc > 0.35 || Math.abs(displayTemp - Number(activeStorage?.target_temp || 11.0)) > 3.0
           );
 
           return (
-            <div className="lg:col-span-6 flex flex-col p-4 sm:p-5 bg-[#f8faf9] dark:bg-slate-800/80 rounded-2xl border border-[#d1ded5] dark:border-slate-700 shadow-2xs space-y-3.5">
+            <div className="lg:col-span-6 flex flex-col justify-between p-4 sm:p-5 bg-[#f8faf9] dark:bg-slate-800/80 rounded-2xl border border-[#d1ded5] dark:border-slate-700 shadow-2xs space-y-3.5">
               
               {/* Header Bar: Node Identification, Live Stream Status & Telemetry Controls */}
+              {(() => {
+                const baseNodeId = (activeStorage?.node_id || "ESP32-NODE-01").replace(/\s*\((Active|Offline)\)\s*$/i, "");
+                return (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e1eae4] dark:border-slate-700/80 text-xs gap-2.5">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-sky-100 dark:bg-sky-950/80 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 flex-shrink-0 shadow-2xs">
+                  <div className={`p-2 rounded-xl border flex-shrink-0 shadow-2xs ${
+                    isSensorLive
+                      ? 'bg-sky-100 dark:bg-sky-950/80 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                      : 'bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                  }`}>
                     <Activity className="h-4 w-4" />
                   </div>
                   <div>
@@ -2637,8 +2806,12 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                       <span className="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">
                         Unit 2: IoT Chamber Sensors
                       </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono">
-                        {activeStorage?.node_id || "ESP32-NODE-01"}
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border font-mono ${
+                        isSensorLive
+                          ? 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                          : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                      }`}>
+                        {baseNodeId}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
@@ -2648,12 +2821,23 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap self-end sm:self-auto">
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 shadow-2xs">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Live Stream</span>
-                  </span>
+                  {isSensorLive ? (
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 shadow-2xs">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Live</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700 shadow-2xs">
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                      <span>Offline</span>
+                    </span>
+                  )}
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                    {lastSensorSyncTime ? `${lastSensorSyncTime}` : 'Syncing...'}
+                    {isSensorLive
+                      ? (lastSensorSyncTime || 'Syncing...')
+                      : (activeStorage?.last_telemetry_at
+                          ? new Date(activeStorage.last_telemetry_at * 1000).toLocaleTimeString()
+                          : 'No signal')}
                   </span>
                   <button
                     type="button"
@@ -2663,17 +2847,10 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                   >
                     <RefreshCw className={`h-3 w-3 ${isSyncingSensors ? 'animate-spin text-emerald-500' : ''}`} />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsSensorModalOpen(true)}
-                    className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-xs"
-                    title="Update or simulate chamber sensor readings"
-                  >
-                    <Sliders className="h-3 w-3" />
-                    <span>Update Telemetry</span>
-                  </button>
                 </div>
               </div>
+                );
+              })()}
 
               {/* Environmental Micro-Climate Banner */}
               <div className={`p-3 rounded-xl border shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all ${
@@ -2685,7 +2862,12 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                   <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">
                     Chamber Micro-Climate Status
                   </span>
-                  {isSpoiledChamber || isWarningChamber ? (
+                  {!isSensorLive ? (
+                    <span className="text-xs font-black text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-rose-500 flex-shrink-0" />
+                      <span>ESP32 Sensor Offline • Waiting for live telemetry</span>
+                    </span>
+                  ) : (isSpoiledChamber || isWarningChamber ? (
                     <span className="text-xs font-black text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-500 animate-pulse flex-shrink-0" />
                       <span>{isSpoiledChamber ? "Critical Gas & Thermal Spoilage Triggered" : "Thermal or Gas Stress Detected • Accelerated Decay Phase"}</span>
@@ -2695,7 +2877,7 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                       <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" />
                       <span>Optimal Cold Chain Storage • Safe Atmospheric Envelope</span>
                     </span>
-                  )}
+                  ))}
                 </div>
                 <div className="flex items-center gap-2 self-start sm:self-auto">
                   <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 font-mono px-2 py-0.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
@@ -2705,7 +2887,7 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
               </div>
 
               {/* 4-Parameter IoT Telemetry Matrix (2x2 Grid) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs flex-1">
                 
                 {/* 1. Chamber Temperature */}
                 <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-2 relative overflow-hidden transition-all hover:border-rose-300 dark:hover:border-rose-900 flex flex-col justify-between">
@@ -2717,44 +2899,34 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                       <span>Temperature</span>
                     </div>
                     <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
-                      isSpoiledChamber || isWarningChamber
-                        ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                        : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      !isSensorLive
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                        : (isSpoiledChamber || isWarningChamber
+                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                            : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800')
                     }`}>
-                      {isSpoiledChamber ? 'High Respiration' : (isWarningChamber ? 'Drift Alert' : 'Optimal')}
+                      {!isSensorLive ? 'Offline' : (isSpoiledChamber ? 'High Respiration' : (isWarningChamber ? 'Drift Alert' : 'Optimal'))}
                     </span>
                   </div>
 
                   <div className="flex items-baseline justify-between pt-0.5">
                     <div className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                      {displayTemp}°C
+                      {isSensorLive ? `${displayTemp}°C` : '--°C'}
                     </div>
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 font-mono">
-                      Set: {activeStorage?.target_temp || 11.0}°C ({((displayTemp) - (activeStorage?.target_temp || 11.0)) >= 0 ? `+${(((displayTemp) - (activeStorage?.target_temp || 11.0))).toFixed(1)}` : (((displayTemp) - (activeStorage?.target_temp || 11.0))).toFixed(1)}°C)
+                      {isSensorLive
+                        ? `Set: ${activeStorage?.target_temp || 11.0}°C (${((displayTemp) - (activeStorage?.target_temp || 11.0)) >= 0 ? `+${(((displayTemp) - (activeStorage?.target_temp || 11.0))).toFixed(1)}` : (((displayTemp) - (activeStorage?.target_temp || 11.0))).toFixed(1)}°C)`
+                        : `Set: ${activeStorage?.target_temp || 11.0}°C`}
                     </span>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          isSpoiledChamber || isWarningChamber ? 'bg-rose-500' : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(5, (displayTemp / 35.0) * 100))}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[9px] text-slate-400 font-medium">
-                      <span>0°C Min</span>
-                      <span className="text-slate-600 dark:text-slate-300 font-bold">Target: {activeStorage?.target_temp || 11.0}°C</span>
-                      <span>35°C Max</span>
-                    </div>
-                  </div>
-
-                  <div className="pt-1 border-t border-slate-100 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-                    <span>Sensor: DHT22 Digital</span>
-                    <span className={isSpoiledChamber ? "text-rose-600 font-semibold" : "text-emerald-600 dark:text-emerald-400 font-semibold"}>
-                      {isSpoiledChamber ? "Heat Respiration Peak" : "Cold Chain Stable"}
-                    </span>
+                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div 
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        !isSensorLive ? 'bg-slate-300 dark:bg-slate-700' : (isSpoiledChamber || isWarningChamber ? 'bg-rose-500' : 'bg-emerald-500')
+                      }`}
+                      style={{ width: isSensorLive ? `${Math.min(100, Math.max(5, (displayTemp / 35.0) * 100))}%` : '0%' }}
+                    />
                   </div>
                 </div>
 
@@ -2772,40 +2944,26 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                         ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                         : 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800'
                     }`}>
-                      {displayHum < 75 ? 'Dry' : (displayHum > 96 ? 'Condensing' : 'Hydrated')}
+                      {!isSensorLive ? 'Offline' : (displayHum < 75 ? 'Dry' : (displayHum > 96 ? 'Condensing' : 'Hydrated'))}
                     </span>
                   </div>
 
                   <div className="flex items-baseline justify-between pt-0.5">
                     <div className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                      {displayHum}%
+                      {isSensorLive ? `${displayHum}%` : '--%'}
                     </div>
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 font-mono">
                       Target: {activeStorage?.target_humidity || 89}% RH
                     </span>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          displayHum < 75 ? 'bg-amber-500' : 'bg-sky-500'
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(10, displayHum))}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[9px] text-slate-400 font-medium">
-                      <span>30% Dry</span>
-                      <span className="text-sky-700 dark:text-sky-400 font-bold">Crisper Safe Zone</span>
-                      <span>100% Sat</span>
-                    </div>
-                  </div>
-
-                  <div className="pt-1 border-t border-slate-100 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-                    <span>Sensor: Capacitive Array</span>
-                    <span className={displayHum < 75 ? "text-amber-600 font-semibold" : "text-sky-600 dark:text-sky-400 font-semibold"}>
-                      {displayHum < 75 ? "Moisture Escape" : "Turgor Preserved"}
-                    </span>
+                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div 
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        !isSensorLive ? 'bg-slate-300 dark:bg-slate-700' : (displayHum < 75 ? 'bg-amber-500' : 'bg-sky-500')
+                      }`}
+                      style={{ width: isSensorLive ? `${Math.min(100, Math.max(10, displayHum))}%` : '0%' }}
+                    />
                   </div>
                 </div>
 
@@ -2819,44 +2977,32 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                       <span>VOC &amp; Ethylene</span>
                     </div>
                     <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
-                      displayVoc > 0.60
-                        ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                        : (displayVoc > 0.35 ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800')
+                      !isSensorLive
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                        : (displayVoc > 0.60
+                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                            : (displayVoc > 0.35 ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'))
                     }`}>
-                      {displayVoc > 0.60 ? 'High Decay' : (displayVoc > 0.35 ? 'Ripening Gas' : 'Fresh Range')}
+                      {!isSensorLive ? 'Offline' : (displayVoc > 0.60 ? 'High Decay' : (displayVoc > 0.35 ? 'Ripening Gas' : 'Fresh Range'))}
                     </span>
                   </div>
 
                   <div className="flex items-baseline justify-between pt-0.5">
                     <div className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                      {displayVoc} <span className="text-xs font-semibold text-slate-500">ppm</span>
+                      {isSensorLive ? displayVoc : '--'} <span className="text-xs font-semibold text-slate-500">ppm</span>
                     </div>
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 font-mono">
                       Safe: &lt;0.40 ppm
                     </span>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          displayVoc > 0.60 ? 'bg-rose-500' : (displayVoc > 0.35 ? 'bg-amber-500' : 'bg-emerald-500')
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(5, (displayVoc / 2.0) * 100))}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[9px] text-slate-400 font-medium">
-                      <span>0.00 Clean</span>
-                      <span className="text-amber-700 dark:text-amber-400 font-bold">C₂H₄ Respiration</span>
-                      <span>2.00 Decay</span>
-                    </div>
-                  </div>
-
-                  <div className="pt-1 border-t border-slate-100 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-                    <span>Sensor: MQ-135 Gas Cell</span>
-                    <span className={displayVoc > 0.60 ? "text-rose-600 font-semibold" : "text-amber-600 dark:text-amber-400 font-semibold"}>
-                      {displayVoc > 0.60 ? "Heavy Decomposition Gas" : "Sub-Senescence"}
-                    </span>
+                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div 
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        !isSensorLive ? 'bg-slate-300 dark:bg-slate-700' : (displayVoc > 0.60 ? 'bg-rose-500' : (displayVoc > 0.35 ? 'bg-amber-500' : 'bg-emerald-500'))
+                      }`}
+                      style={{ width: isSensorLive ? `${Math.min(100, Math.max(5, (displayVoc / 2.0) * 100))}%` : '0%' }}
+                    />
                   </div>
                 </div>
 
@@ -2870,242 +3016,146 @@ export default function VisionInspector({ zones = [], onRefreshTelemetry, onInsp
                       <span>CO₂ Respiration</span>
                     </div>
                     <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
-                      displayCo2 > 1000
-                        ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-                        : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      !isSensorLive
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                        : (displayCo2 > 1000
+                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                            : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800')
                     }`}>
-                      {displayCo2 > 1000 ? 'Vent Required' : 'Aerobic Optimal'}
+                      {!isSensorLive ? 'Offline' : (displayCo2 > 1000 ? 'Vent Required' : 'Aerobic Optimal')}
                     </span>
                   </div>
 
                   <div className="flex items-baseline justify-between pt-0.5">
                     <div className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                      {displayCo2} <span className="text-xs font-semibold text-slate-500">ppm</span>
+                      {isSensorLive ? displayCo2 : '--'} <span className="text-xs font-semibold text-slate-500">ppm</span>
                     </div>
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 font-mono">
                       Ceiling: &lt;1000 ppm
                     </span>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          displayCo2 > 1000 ? 'bg-amber-500' : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(10, ((displayCo2 - 350) / 1200) * 100))}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[9px] text-slate-400 font-medium">
-                      <span>350 Ambient</span>
-                      <span className="text-emerald-700 dark:text-emerald-400 font-bold">NDIR Optical Array</span>
-                      <span>1500 Peak</span>
-                    </div>
-                  </div>
-
-                  <div className="pt-1 border-t border-slate-100 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-                    <span>Sensor: NDIR Optical</span>
-                    <span className={displayCo2 > 1000 ? "text-amber-600 font-semibold" : "text-emerald-600 dark:text-emerald-400 font-semibold"}>
-                      {displayCo2 > 1000 ? "High Metabolic Output" : "Aerobic Dormancy"}
-                    </span>
+                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div 
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        !isSensorLive ? 'bg-slate-300 dark:bg-slate-700' : (displayCo2 > 1000 ? 'bg-amber-500' : 'bg-emerald-500')
+                      }`}
+                      style={{ width: isSensorLive ? `${Math.min(100, Math.max(10, ((displayCo2 - 350) / 1200) * 100))}%` : '0%' }}
+                    />
                   </div>
                 </div>
 
               </div>
 
-              {/* Chamber Atmosphere & Aeration Status Card */}
-              <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-2 text-xs">
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-800">
-                  <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Zap className="h-3.5 w-3.5 text-amber-500" /> Chamber Atmosphere &amp; Aeration Status
-                  </span>
-                  <span className="text-[10px] font-bold text-slate-400 font-mono">
-                    Sensor Bus: I2C (0x3C) • DHT22/MQ-135 Array
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {isSpoiledChamber || isWarningChamber
-                    ? `Elevated thermal respiration observed at ${displayTemp}°C (${(displayTemp - Number(activeStorage?.target_temp || 11.0)).toFixed(1)}°C above setpoint). VOC ripening gas accumulation detected at ${displayVoc} ppm.`
-                    : `Optimal cold chain stability maintained at ${displayTemp}°C (target: ${activeStorage?.target_temp || 11.0}°C). Relative humidity at ${displayHum}% preserves cellular turgor pressure without surface condensation.`}
-                </p>
-              </div>
+              {/* Produce Health & Shelf-Life Verdict */}
+              {(() => {
+                const tempDev = Math.max(0, (Number(activeStorage?.current_temp || 11.0) - Number(activeStorage?.target_temp || 11.0)));
+                const tempPenalty = tempDev * 3.5;
+                const vocExcess = Math.max(0, Number(activeStorage?.voc || 0.32) - 0.35);
+                const vocPenalty = vocExcess * 25.0;
+                const co2Excess = Math.max(0, Number(activeStorage?.co2 || 450) - 900);
+                const co2Penalty = (co2Excess / 1000.0) * 20.0;
+                const curHum = Number(activeStorage?.current_humidity || 90.0);
+                const humPenalty = curHum < 75 ? (75 - curHum) * 0.8 : (curHum > 95 ? (curHum - 95) * 2.0 : 0);
+
+                const sensorScore = isSensorLive ? Math.min(100, Math.round(tempPenalty + vocPenalty + co2Penalty + humPenalty)) : 0;
+                const simScore = simulationSpoilageOverride;
+                const visualScore = Number(cvResult?.visual_spoilage_score ?? cvResult?.spoilage_probability ?? cvResult?.ripeness_percent ?? 15.0);
+
+                const weightedFusion = (sensorScore * 0.40) + (visualScore * 0.60);
+                const fusedScore = simScore !== null
+                  ? simScore
+                  : Math.min(99.0, Math.round(Math.max(visualScore, weightedFusion) * 10) / 10);
+
+                const dynamicHours = Math.max(0, Math.round((shelfLifePrediction.hours * (1 - (sensorScore / 130.0))) * 10) / 10);
+                const isSpoiledState = fusedScore >= 75.0 || Boolean(cvResult?.mould_detected) || cvResult?.risk_level === 'Critical';
+                const fusedRsl = simScore !== null
+                  ? (simScore >= 70 ? 14.0 : 115.0)
+                  : (isSpoiledState ? 0.0 : dynamicHours);
+                const isNearSpoilState = !isSpoiledState && (fusedScore >= 50.0 || fusedRsl <= 24.0 || cvResult?.risk_level === 'High');
+                const isFreshState = !isSpoiledState && !isNearSpoilState;
+
+                return (
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border-2 border-emerald-500/80 dark:border-emerald-500/60 shadow-sm space-y-3.5 animate-fade-in">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                      <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                        Produce Health &amp; Shelf-Life Verdict
+                      </h3>
+
+                      <div>
+                        {isFreshState && (
+                          <span className="px-3 py-1.5 rounded-xl text-xs font-black bg-emerald-100 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-200 border border-emerald-500 shadow-2xs inline-flex items-center gap-1.5">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <span>STATUS: FRESH</span>
+                          </span>
+                        )}
+                        {isNearSpoilState && (
+                          <span className="px-3 py-1.5 rounded-xl text-xs font-black bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-200 border border-amber-500 shadow-2xs inline-flex items-center gap-1.5 animate-pulse">
+                            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                            <span>STATUS: NEAR-SPOIL (~75% Threshold Reached)</span>
+                          </span>
+                        )}
+                        {isSpoiledState && (
+                          <span className="px-3 py-1.5 rounded-xl text-xs font-black bg-rose-100 text-rose-950 dark:bg-rose-950 dark:text-rose-200 border border-rose-500 shadow-2xs inline-flex items-center gap-1.5 animate-pulse">
+                            <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                            <span>STATUS: SPOILED / QUARANTINE</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                          Spoilage Probability
+                        </span>
+                        <div className="flex items-baseline gap-2">
+                          <span className={`text-2xl font-black ${
+                            isSpoiledState ? 'text-rose-600' : (isNearSpoilState ? 'text-amber-600' : 'text-emerald-700 dark:text-emerald-400')
+                          }`}>
+                            {fusedScore}%
+                          </span>
+                        </div>
+                        <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2 mt-2 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              isSpoiledState ? 'bg-rose-600' : (isNearSpoilState ? 'bg-amber-500' : 'bg-emerald-600')
+                            }`}
+                            style={{ width: `${Math.min(100, fusedScore)}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="p-3.5 rounded-xl bg-[#ecfdf5] dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 space-y-1">
+                        <span className="text-[11px] font-bold text-emerald-900 dark:text-emerald-300 uppercase flex items-center gap-1.5">
+                          <Hourglass className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" /> Remaining Shelf-Life (RSL)
+                        </span>
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <span className="text-2xl font-black text-emerald-800 dark:text-emerald-300">
+                            {fusedRsl}
+                          </span>
+                          <span className="text-xs font-bold text-slate-600 dark:text-slate-400">Hours</span>
+                          {fusedRsl > 0 && (
+                            <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700">
+                              ~{(fusedRsl / 24.0).toFixed(1)} Days Usable
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] font-medium text-emerald-900 dark:text-emerald-300">
+                          {isSpoiledState
+                            ? "Safe deadline expired. Do not cook or serve."
+                            : (isNearSpoilState ? "Must consume or cook within 24 hours!" : "Safe for normal FIFO kitchen rotation.")}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           );
         })()}
 
       </div>
-      {/* ─────────────────────────────────────────────────────────────
-          MASTER FUSED QUALITY ASSESSMENT (CROSS-CHECKING BOTH UNITS)
-          "Output as Spoiled or Fresh and with Remaining Shelf Life"
-          ───────────────────────────────────────────────────────────── */}
-      {(() => {
-        // Calculation fusing 60% Optical Vision + 40% IoT Environmental Sensors
-        const tempDev = Math.max(0, (Number(activeStorage?.current_temp || 11.0) - Number(activeStorage?.target_temp || 11.0)));
-        const tempPenalty = tempDev * 3.5;
-        const vocExcess = Math.max(0, Number(activeStorage?.voc || 0.32) - 0.35);
-        const vocPenalty = vocExcess * 25.0;
-        
-        const co2Excess = Math.max(0, Number(activeStorage?.co2 || 450) - 900);
-        const co2Penalty = (co2Excess / 1000.0) * 20.0;
-        const curHum = Number(activeStorage?.current_humidity || 90.0);
-        const humPenalty = curHum < 75 ? (75 - curHum) * 0.8 : (curHum > 95 ? (curHum - 95) * 2.0 : 0);
-
-        const sensorScore = Math.min(100, Math.round(tempPenalty + vocPenalty + co2Penalty + humPenalty));
-
-        const simScore = simulationSpoilageOverride;
-        const visualScore = cvResult?.visual_spoilage_score || cvResult?.ripeness_percent || 15.0;
-
-        const fusedScore = simScore !== null 
-          ? simScore 
-          : Math.min(99.0, Math.round(((sensorScore * 0.40) + (visualScore * 0.60)) * 10) / 10);
-
-        const dynamicHours = Math.max(0, Math.round((shelfLifePrediction.hours * (1 - (sensorScore / 130.0))) * 10) / 10);
-        const fusedRsl = simScore !== null
-          ? (simScore >= 70 ? 14.0 : 115.0)
-          : (fusedScore >= 75 ? 0.0 : dynamicHours);
-
-        const isSpoiledState = fusedScore >= 75.0 || cvResult?.mould_detected || cvResult?.risk_level === 'Critical';
-        const isNearSpoilState = !isSpoiledState && (fusedScore >= 50.0 || fusedRsl <= 24.0 || cvResult?.risk_level === 'High');
-        const isFreshState = !isSpoiledState && !isNearSpoilState;
-
-
-
-        return (
-          <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border-2 border-emerald-500/80 dark:border-emerald-500/60 shadow-lg space-y-5 animate-fade-in">
-            
-            {/* Master Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900">
-                    Dual-Unit Fusion Output
-                  </span>
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                    Cross-Checked: Camera Optical Inspection + IoT Environmental Telemetry
-                  </span>
-                </div>
-                <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white mt-1">
-                  Comprehensive Produce Health & Usable Shelf-Life Verdict
-                </h3>
-              </div>
-
-              {/* Definitive Output Badge: FRESH vs NEAR-SPOIL vs SPOILED */}
-              <div>
-                {isFreshState && (
-                  <span className="px-4 py-2 rounded-2xl text-xs sm:text-sm font-black bg-emerald-100 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-200 border-2 border-emerald-500 shadow-sm flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-600 dark:text-emerald-400" />
-                    <span>STATUS: FRESH (Grade A Harvest)</span>
-                  </span>
-                )}
-                {isNearSpoilState && (
-                  <span className="px-4 py-2 rounded-2xl text-xs sm:text-sm font-black bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-200 border-2 border-amber-500 shadow-sm flex items-center gap-2 animate-pulse">
-                    <AlertTriangle className="h-4 w-4 sm:h-5 sm:w-5 text-amber-600 dark:text-amber-400" />
-                    <span>STATUS: NEAR-SPOIL (~75% Threshold Reached)</span>
-                  </span>
-                )}
-                {isSpoiledState && (
-                  <span className="px-4 py-2 rounded-2xl text-xs sm:text-sm font-black bg-rose-100 text-rose-950 dark:bg-rose-950 dark:text-rose-200 border-2 border-rose-500 shadow-sm flex items-center gap-2 animate-pulse">
-                    <XCircle className="h-4 w-4 sm:h-5 sm:w-5 text-rose-600 dark:text-rose-400" />
-                    <span>STATUS: SPOILED / QUARANTINE</span>
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Core Metrics: Fused Spoilage % and Fused RSL */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              
-              {/* Spoilage Probability */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase">
-                  Fused Spoilage Probability
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span className={`text-3xl font-black ${
-                    isSpoiledState ? 'text-rose-600' : (isNearSpoilState ? 'text-amber-600' : 'text-emerald-700 dark:text-emerald-400')
-                  }`}>
-                    {fusedScore}%
-                  </span>
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">60% Camera + 40% Sensors</span>
-                </div>
-                <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2 mt-2 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      isSpoiledState ? 'bg-rose-600' : (isNearSpoilState ? 'bg-amber-500' : 'bg-emerald-600')
-                    }`}
-                    style={{ width: `${Math.min(100, fusedScore)}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Remaining Shelf Life */}
-              <div className="p-4 rounded-xl bg-[#ecfdf5] dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 space-y-1">
-                <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300 uppercase flex items-center gap-1.5">
-                  <Hourglass className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /> Remaining Shelf-Life (RSL)
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-emerald-800 dark:text-emerald-300">
-                    {fusedRsl}
-                  </span>
-                  <span className="text-sm font-bold text-slate-600 dark:text-slate-400">Hours</span>
-                  {fusedRsl > 0 && (
-                    <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700">
-                      ~{(fusedRsl / 24.0).toFixed(1)} Days Usable
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] font-medium text-emerald-900 dark:text-emerald-300">
-                  {isSpoiledState 
-                    ? "Safe deadline expired. Do not cook or serve." 
-                    : (isNearSpoilState ? "Must consume or cook within 24 hours!" : "Safe for normal FIFO kitchen rotation.")}
-                </p>
-              </div>
-
-              {/* Degradation Rate */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase flex items-center gap-1.5">
-                  <TrendingDown className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> Decay Multiplier
-                </span>
-                <div className="text-lg font-black text-slate-900 dark:text-white mt-1">
-                  {isSpoiledState ? "Severe breakdown (> 5.2x baseline)" : (isNearSpoilState ? "Accelerated cellular breakdown (3.4x)" : "Normal metabolic aging (1.0x)")}
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                  Grounded on visual browning ({cvResult?.discoloration_score || 3.2}%) & chamber thermal baseline.
-                </p>
-              </div>
-
-            </div>
-
-            {/* Cross-Check Breakdown Table */}
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5 text-xs">
-              <span className="font-extrabold text-slate-900 dark:text-white uppercase tracking-wider block">
-                Unit Cross-Check Validation Details ({activeStorage?.name}):
-              </span>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                    <Camera className="h-3.5 w-3.5" /> Unit 1: Optical Camera Findings:
-                  </span>
-                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {cvResult?.detected_defects?.length > 0 
-                      ? cvResult.detected_defects.join(". ")
-                      : "Epidermal peel intact (Grade A), 3.2% localized surface browning, 0% fungal mould spores detected."}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1">
-                  <span className="font-bold text-sky-700 dark:text-sky-400 flex items-center gap-1.5">
-                    <Activity className="h-3.5 w-3.5" /> Unit 2: IoT Sensors Findings:
-                  </span>
-                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Chamber temperature at {activeStorage?.current_temp || 11.4}°C (target: {activeStorage?.target_temp || 11.0}°C), relative humidity at {activeStorage?.current_humidity || 90.2}% RH, VOC ripening gas at {activeStorage?.voc || 0.32} ppm, CO2 respiration at {activeStorage?.co2 || 415} ppm.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-                      </div>
-        );
-      })()}
         </>
       ) : (
         /* Empty / Initial State Prompt: Prompt to click a storage unit */

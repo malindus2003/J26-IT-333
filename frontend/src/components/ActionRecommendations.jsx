@@ -46,13 +46,17 @@ export default function ActionRecommendations({
   onNavigateModule 
 }) {
   const [actionLoading, setActionLoading] = useState(null);
+  const [resolvedIds, setResolvedIds] = useState([]);
 
-  if (!recommendations || recommendations.length === 0) return null;
-
-  const activeRecommendations = recommendations.filter(r => r.status !== 'resolved').slice(0, 3);
-  if (activeRecommendations.length === 0) return null;
+  const activeRecommendations = (recommendations || [])
+    .filter(r => r.status !== 'resolved' && !resolvedIds.includes(r.id))
+    .slice(0, 3);
 
   const handleQuickResolve = async (alertId, suggestedAction) => {
+    if (String(alertId).startsWith('live-chamber-alert-')) {
+      setResolvedIds(prev => [...prev, alertId]);
+      return;
+    }
     setActionLoading(alertId);
     try {
       await axios.post(`http://localhost:8000/api/recommendations/${alertId}/resolve`, {
@@ -134,6 +138,19 @@ export default function ActionRecommendations({
       </div>
 
       {/* Grid of Alert Cards with Multi-Modal Spoilage Integration */}
+      {activeRecommendations.length === 0 ? (
+        <div className="p-6 rounded-2xl bg-[#f8faf9] dark:bg-slate-800/60 border border-[#d1ded5] dark:border-slate-700 flex items-center gap-3 text-xs">
+          <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
+            <CheckCircle2 className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="font-extrabold text-slate-900 dark:text-white text-sm">All Monitored Chambers Optimal</div>
+            <div className="text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+              No active quarantine hazards, near-spoilage alerts, or thermal/gas drift detected across your storage boxes.
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
         {activeRecommendations.map((rec) => {
           const style = getSeverityStyle(rec.severity);
@@ -163,7 +180,7 @@ export default function ActionRecommendations({
                 <div className="flex items-center gap-3 mt-3">
                   <div className="w-11 h-11 rounded-xl overflow-hidden bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 flex-shrink-0 shadow-2xs">
                     <img
-                      src={getItemThumbnail(rec.item_name || "")}
+                      src={rec.image_url || getItemThumbnail(rec.item_name || "")}
                       alt={rec.item_name || "Specimen"}
                       className="w-full h-full object-cover"
                       onError={(e) => {
@@ -277,6 +294,7 @@ export default function ActionRecommendations({
           );
         })}
       </div>
+      )}
     </div>
   );
 }

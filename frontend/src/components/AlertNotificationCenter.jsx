@@ -58,6 +58,7 @@ export default function AlertNotificationCenter({
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [actionLoading, setActionLoading] = useState(null);
+  const [localStatusMap, setLocalStatusMap] = useState({});
 
   // New alert form tailored to Food Spoilage simulation
   const [newAlert, setNewAlert] = useState({
@@ -78,6 +79,10 @@ export default function AlertNotificationCenter({
   if (!isOpen) return null;
 
   const handleAcknowledge = async (alertId) => {
+    if (String(alertId).startsWith('live-chamber-alert-')) {
+      setLocalStatusMap(prev => ({ ...prev, [alertId]: 'acknowledged' }));
+      return;
+    }
     setActionLoading(alertId);
     try {
       await axios.post(`http://localhost:8000/api/recommendations/${alertId}/acknowledge`);
@@ -90,6 +95,10 @@ export default function AlertNotificationCenter({
   };
 
   const handleResolve = async (alertId, note = "Action executed by staff") => {
+    if (String(alertId).startsWith('live-chamber-alert-')) {
+      setLocalStatusMap(prev => ({ ...prev, [alertId]: 'resolved' }));
+      return;
+    }
     setActionLoading(alertId);
     try {
       await axios.post(`http://localhost:8000/api/recommendations/${alertId}/resolve`, {
@@ -104,6 +113,11 @@ export default function AlertNotificationCenter({
   };
 
   const handleResolveAll = async () => {
+    const nextMap = { ...localStatusMap };
+    recommendations.forEach(r => {
+      if (String(r.id).startsWith('live-chamber-alert-')) nextMap[r.id] = 'resolved';
+    });
+    setLocalStatusMap(nextMap);
     try {
       await axios.post("http://localhost:8000/api/recommendations/resolve-all");
       if (onRefresh) onRefresh();
@@ -141,7 +155,12 @@ export default function AlertNotificationCenter({
     }
   };
 
-  const filteredAlerts = recommendations.filter(alert => {
+  const effectiveRecommendations = recommendations.map(r => ({
+    ...r,
+    status: localStatusMap[r.id] || r.status
+  }));
+
+  const filteredAlerts = effectiveRecommendations.filter(alert => {
     const matchesSeverity = selectedSeverity === 'all' || 
       (selectedSeverity === 'resolved' ? alert.status === 'resolved' : (alert.severity === selectedSeverity && alert.status !== 'resolved'));
     const matchesCategory = selectedCategory === 'all' || alert.category?.toLowerCase() === selectedCategory.toLowerCase();
@@ -184,8 +203,8 @@ export default function AlertNotificationCenter({
     }
   };
 
-  const activeCount = recommendations.filter(r => r.status !== 'resolved').length;
-  const criticalCount = recommendations.filter(r => r.severity === 'critical' && r.status !== 'resolved').length;
+  const activeCount = effectiveRecommendations.filter(r => r.status !== 'resolved').length;
+  const criticalCount = effectiveRecommendations.filter(r => r.severity === 'critical' && r.status !== 'resolved').length;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex justify-end transition-opacity">
@@ -262,7 +281,7 @@ export default function AlertNotificationCenter({
             >
               <span className="text-[10px] uppercase block font-bold">High / FIFO</span>
               <span className="text-base font-black">
-                {recommendations.filter(r => r.severity === 'high' && r.status !== 'resolved').length}
+                {effectiveRecommendations.filter(r => r.severity === 'high' && r.status !== 'resolved').length}
               </span>
             </div>
 
@@ -276,7 +295,7 @@ export default function AlertNotificationCenter({
             >
               <span className="text-[10px] uppercase block font-bold">Resolved</span>
               <span className="text-base font-black">
-                {recommendations.filter(r => r.status === 'resolved').length}
+                {effectiveRecommendations.filter(r => r.status === 'resolved').length}
               </span>
             </div>
           </div>
@@ -340,7 +359,7 @@ export default function AlertNotificationCenter({
                   <div className="flex items-center gap-3 pt-1">
                     <div className="w-10 h-10 rounded-xl overflow-hidden bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 flex-shrink-0 shadow-2xs">
                       <img
-                        src={getItemThumbnail(alert.item_name || "")}
+                        src={alert.image_url || getItemThumbnail(alert.item_name || "")}
                         alt={alert.item_name || "Specimen"}
                         className="w-full h-full object-cover"
                         onError={(e) => {
