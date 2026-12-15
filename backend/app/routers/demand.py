@@ -1,11 +1,12 @@
 import os
 import re
+import json
 import math
 import random
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import joblib
 import pandas as pd
 import numpy as np
@@ -43,10 +44,12 @@ WEATHER_CONTEXT_PATH = _pick_existing_path(
     os.path.join(APP_DIR, "data", "trinco_weather_and_calendar_context.csv"),
     os.path.join(APP_DIR, "data", "weather_and_calendar_context.csv"),
 )
+OPERATIONAL_METRICS_PATH = os.path.join(APP_DIR, "data", "trinco_operational_metrics.json")
 
 # Global variables for loaded ML artifacts
 model_bundle = None
 evaluation_benchmarks = []
+operational_metrics: Dict[str, Any] = {}
 model_feature_importances = []
 active_model_name = "Extra Trees (Stage 2 GridSearch)"
 latest_rmse = 0.8553
@@ -85,6 +88,13 @@ try:
             latest_mape = f"{matched_row.get('MAPE (%) on Active Orders', 73.18)}%"
 except Exception as e:
     print(f"[!] Warning: Error loading demand model artifacts: {e}")
+
+if os.path.exists(OPERATIONAL_METRICS_PATH):
+    try:
+        with open(OPERATIONAL_METRICS_PATH, "r", encoding="utf-8") as f:
+            operational_metrics = json.load(f)
+    except Exception as e:
+        print(f"[!] Warning loading operational metrics JSON: {e}")
 
 # Retraining history log store initialized with real research baseline
 RETRAINING_HISTORY = [
@@ -202,6 +212,11 @@ CATEGORY_ALIAS_MAP = {
     "snacks & appetizers": "Sides & Bites",
     "sides & bites": "Sides & Bites",
     "appetizer / starter": "Appetizer / Starter",
+    "appetizers & starters": "Appetizer / Starter",
+    "soups & salads": "Salad & Soup",
+    "mains / entrées": "Main Course",
+    "mains / entrees": "Main Course",
+    "sides & accompaniments": "Sides & Bites",
     "pizza": "Pizza",
     "soup & asian main": "Soup & Asian Main",
     "kitchen": "Main Course",
@@ -371,11 +386,12 @@ initialize_menu_items_from_dataset()
 
 # Schemas
 class ScenarioSimulateRequest(BaseModel):
+    target_date: Optional[str] = None
     weather_condition: str = "Rainy"
     temperature_c: float = 24.0
-    reservations_count: int = 65
+    reservations_count: int = Field(default=65, ge=0, le=1000)
     is_holiday: bool = True
-    active_promo_pct: float = 10.0
+    active_promo_pct: float = Field(default=10.0, ge=0.0, le=100.0)
     day_of_week: str = "Friday"
     meal_shift: str = "Dinner"
 
@@ -1560,7 +1576,8 @@ def get_demand_forecasts():
             "training_window_days": TOTAL_OPERATING_DAYS,
             "last_retrained": RETRAINING_HISTORY[0]["timestamp"] if RETRAINING_HISTORY else "2026-12-16 09:20 AM",
             "validation_score": "Date-Grouped TimeSeriesSplit CV + 14-Day Real POS Holdout",
-            "benchmarks": evaluation_benchmarks
+            "benchmarks": evaluation_benchmarks,
+            "operational_metrics": operational_metrics,
         },
         "contextual_factors": {
             "weather_condition": live_weather["weather_condition"],
@@ -1728,59 +1745,429 @@ def add_branch_endpoint(req: AddBranchRequest):
     sync_profile_to_firebase()
     return {"status": "success", "branch": new_branch, "profile": RESTAURANT_PROFILE}
 
+def _decode_daily_weather_label(w_code: int, temp_c: float, rain_mm: float) -> str:
+    """Decodes Open-Meteo WMO weather code, rainfall, and temperature into a clean condition label."""
+    if w_code in [95, 96, 99] or rain_mm >= 15.0:
+        return "Coastal Thunderstorm"
+    if w_code in [61, 63, 65, 80, 81, 82] or rain_mm >= 3.0:
+        return "Coastal Rain Showers"
+    if w_code in [51, 53, 55] or rain_mm > 0.2:
+        return "Light Coastal Drizzle"
+    if temp_c >= 29.5:
+        return "Sunny & Hot"
+    if w_code in [1, 2, 3]:
+        return "Partly Cloudy & Pleasant"
+    return "Clear Coastal Sky"
+
+
+def build_7day_simulator_context(include_recommendations: bool = True) -> Dict[str, Any]:
+    """
+    Builds the next 7 days (Today + 6 days) of auto-detected real external context
+    for the What-If Scenario Simulator using:
+      - Open-Meteo live 7-day forecast
+      - Google Sri Lanka Holiday Calendar + Firebase /special_events
+      - Firebase /reservations confirmed bookings per date
+    """
+    live_weather = fetch_live_weather_intelligence()
+    daily_fc = live_weather.get("daily_forecast") or {}
+    w_dates = daily_fc.get("dates") or []
+    w_rains = daily_fc.get("precipitation_sum") or []
+    w_tmax = daily_fc.get("temperature_max") or []
+    w_tmin = daily_fc.get("temperature_min") or []
+    w_codes = daily_fc.get("weather_code") or []
+    branch_city = live_weather.get("city", "Trincomalee")
+    is_live_weather = bool(live_weather.get("is_live_api", False))
+
+    live_holidays = sync_live_google_calendar_holidays()
+
+    # Fetch Firebase reservations & special events once for all 7 days
+    reservations_by_date: Dict[str, Dict[str, int]] = {}
+    special_events_by_date: Dict[str, str] = {}
+    if firebase_service and firebase_service.is_connected:
+        try:
+            all_res = firebase_service.get_reservations() or {}
+            for _, res_obj in all_res.items():
+                if not isinstance(res_obj, dict):
+                    continue
+                if str(res_obj.get("status", "Confirmed")).lower() == "cancelled":
+                    continue
+                r_date = str(res_obj.get("date", "")).strip()
+                if not r_date:
+                    continue
+                try:
+                    pax_val = int(res_obj.get("pax", 2))
+                except (ValueError, TypeError):
+                    pax_val = 2
+                bucket = reservations_by_date.setdefault(r_date, {"count": 0, "pax": 0})
+                bucket["count"] += 1
+                bucket["pax"] += pax_val
+        except Exception as ex:
+            print(f"[!] Warning reading reservations for 7-day simulator context: {ex}")
+
+        try:
+            from firebase_admin import db
+            fb_events = db.reference("special_events").get()
+            if fb_events:
+                event_items = fb_events.values() if isinstance(fb_events, dict) else fb_events
+                for evt in event_items:
+                    if isinstance(evt, dict) and evt.get("date") and evt.get("title"):
+                        special_events_by_date[str(evt["date"])] = str(evt["title"])
+        except Exception:
+            pass
+
+    prefetched_catalog = sync_pos_menu_and_orders_into_forecast() if include_recommendations else None
+    now = datetime.now()
+    days_list = []
+    for offset in range(7):
+        dt = now + timedelta(days=offset)
+        d_str = dt.strftime("%Y-%m-%d")
+        day_name = dt.strftime("%A")
+        short_date = dt.strftime("%a, %d %b")
+        suffix = " (Today)" if offset == 0 else (" (Tomorrow)" if offset == 1 else "")
+        label = f"{short_date}{suffix}"
+
+        if d_str in w_dates:
+            idx = w_dates.index(d_str)
+            rain_mm = round(float(w_rains[idx]) if idx < len(w_rains) and w_rains[idx] is not None else 0.0, 1)
+            t_max = float(w_tmax[idx]) if idx < len(w_tmax) and w_tmax[idx] is not None else 29.0
+            t_min = float(w_tmin[idx]) if idx < len(w_tmin) and w_tmin[idx] is not None else 24.0
+            temp_c = round((t_max + t_min) / 2.0, 1)
+            w_code = int(w_codes[idx]) if idx < len(w_codes) and w_codes[idx] is not None else 2
+        elif offset == 0:
+            rain_mm = round(float(live_weather.get("rainfall_mm", 0.0)), 1)
+            temp_c = round(float(live_weather.get("temperature_c", 27.0)), 1)
+            t_max = round(temp_c + 2.0, 1)
+            t_min = round(temp_c - 2.0, 1)
+            w_code = int(live_weather.get("weather_code", 2))
+        else:
+            rain_mm = 0.0
+            temp_c = 27.5
+            t_max = 30.0
+            t_min = 25.0
+            w_code = 2
+
+        weather_label = _decode_daily_weather_label(w_code, temp_c, rain_mm)
+        holiday_name = live_holidays.get(d_str)
+        special_event = special_events_by_date.get(d_str)
+        is_holiday = bool(holiday_name)
+        is_poya = bool(holiday_name and "poya" in holiday_name.lower())
+        dom = dt.day
+        is_salary_period = bool(25 <= dom <= 31 or 1 <= dom <= 2)
+
+        res_bucket = reservations_by_date.get(d_str, {"count": 0, "pax": 0})
+        recommended_discount_pct = 0
+        if include_recommendations and prefetched_catalog is not None:
+            day_res_lift = (res_bucket["pax"] - 40) * 0.003
+            day_zero_items = compute_live_menu_forecasts(
+                {
+                    "weather_condition": weather_label,
+                    "weather_code": w_code,
+                    "temperature_c": temp_c,
+                    "rainfall_mm": rain_mm,
+                },
+                {
+                    "day_name": day_name,
+                    "is_holiday": is_holiday,
+                    "holiday_status": holiday_name if is_holiday else "Regular Service",
+                    "local_events": holiday_name or special_event or "Regular Service",
+                },
+                {
+                    "multiplier_boost": day_res_lift,
+                    "shap_value": int(round(day_res_lift * 25)),
+                    "driver_text": f"{res_bucket['pax']} confirmed pax",
+                },
+                {"has_active_promo": False, "discount_pct": 0.0, "active_promotions": "Regular Pricing"},
+                target_dt=dt,
+                prefetched_catalog=prefetched_catalog,
+            )
+            rec = compute_sweet_spot_promo_recommendation(
+                base_zero_promo_items=day_zero_items,
+                shift_scale=1.0,
+                day_of_week=day_name,
+                rain_mm=rain_mm,
+                is_holiday=is_holiday,
+                reservations_count=res_bucket["pax"],
+                meal_shift="Full Day",
+                weather_condition=weather_label,
+            )
+            recommended_discount_pct = int(rec.get("recommended_discount_pct", 0))
+
+        days_list.append({
+            "date": d_str,
+            "label": label,
+            "day_of_week": day_name,
+            "is_weekend": dt.weekday() in [4, 5, 6],
+            "weather_condition": weather_label,
+            "weather_code": w_code,
+            "temperature_c": temp_c,
+            "temperature_max": round(t_max, 1),
+            "temperature_min": round(t_min, 1),
+            "rainfall_mm": rain_mm,
+            "is_live_weather": is_live_weather,
+            "is_holiday": is_holiday,
+            "is_poya": is_poya,
+            "holiday_name": holiday_name,
+            "special_event": special_event,
+            "is_salary_period": is_salary_period,
+            "confirmed_reservations_count": res_bucket["count"],
+            "confirmed_reservations_pax": res_bucket["pax"],
+            "recommended_discount_pct": recommended_discount_pct,
+            "branch_city": branch_city,
+        })
+
+    return {
+        "status": "success",
+        "forecast_horizon_days": 7,
+        "max_supported_open_meteo_days": 16,
+        "branch_city": branch_city,
+        "weather_source": "Open-Meteo Live 7-Day Forecast" if is_live_weather else "Seasonal Baseline Fallback",
+        "days": days_list,
+    }
+
+
+def compute_sweet_spot_promo_recommendation(
+    base_zero_promo_items: List[Dict[str, Any]],
+    shift_scale: float,
+    day_of_week: str,
+    rain_mm: float,
+    is_holiday: bool,
+    reservations_count: int,
+    meal_shift: str,
+    weather_condition: str,
+) -> Dict[str, Any]:
+    """
+    Model-Based Prescriptive Optimization:
+    Takes item-level baseline demand predicted by the Stage-2 tuned ML model (ExtraTreesRegressor)
+    for the target date's live weather, calendar, and reservations, then runs a counterfactual
+    sweep across 0%-30% discount tiers using diminishing price elasticity and a 35% COGS margin
+    model to identify the exact discount percentage that maximizes net contribution profit.
+    """
+    avail_items = [it for it in base_zero_promo_items if it.get("status") != "Unavailable"]
+    if not avail_items:
+        return {
+            "recommended_discount_pct": 0,
+            "strategy_label": "No Active Menu Items",
+            "rationale": "Enable menu items to compute an optimal discount recommendation.",
+            "projected_orders": 0,
+            "baseline_orders": 0,
+            "orders_lift_pct": 0.0,
+            "projected_revenue_lkr": 0.0,
+            "projected_net_profit_lkr": 0.0,
+            "net_profit_gain_lkr": 0.0,
+            "model_engine": f"{active_model_name} + Counterfactual Margin Optimizer",
+            "tiers": [],
+        }
+
+    total_ml_base = sum(max(1, it.get("predicted_demand_today", 10)) for it in avail_items)
+    total_hist_avg = sum(max(1, it.get("historical_avg", 10)) for it in avail_items)
+    saturation_ratio = total_ml_base / max(1.0, float(total_hist_avg))
+
+    # Context-calibrated price elasticity (higher on soft/rainy weekdays, lower on peak weekends/holidays)
+    elasticity = 2.15 + (1.10 - saturation_ratio) * 2.0
+    if rain_mm >= 5.0:
+        elasticity += 0.85
+    elif rain_mm >= 1.0:
+        elasticity += 0.35
+    if is_holiday:
+        elasticity -= 1.05
+    elif day_of_week == "Saturday":
+        elasticity -= 0.95
+    elif day_of_week == "Sunday":
+        elasticity -= 0.65
+    elif day_of_week == "Friday":
+        elasticity -= 0.45
+    elif day_of_week in ["Monday", "Tuesday", "Wednesday"]:
+        elasticity += 0.55
+    if reservations_count >= 80:
+        elasticity -= 0.55
+    elif reservations_count >= 45:
+        elasticity -= 0.25
+    elif reservations_count <= 15 and day_of_week in ["Monday", "Tuesday", "Wednesday", "Thursday"]:
+        elasticity += 0.25
+    if meal_shift == "Breakfast":
+        elasticity += 0.25
+    elasticity = max(0.8, min(4.4, elasticity))
+
+    COGS_RATIO = 0.35  # Standard 35% raw food cost ratio
+    candidate_discounts = [0, 5, 10, 15, 20, 25, 30]
+    tiers = []
+
+    for disc in candidate_discounts:
+        d = disc / 100.0
+        lift_factor = 1.0 + (elasticity * d) / (1.0 + 1.8 * d)
+        tier_orders_exact = 0.0
+        tier_revenue = 0.0
+        tier_profit = 0.0
+        for it in avail_items:
+            price = float(it.get("price", 1500.0))
+            base_shift_qty = max(3.0, float(it.get("predicted_demand_today", 10)) * shift_scale)
+            expected_qty = base_shift_qty * lift_factor
+            eff_price = price * (1.0 - d)
+            unit_margin = max(0.0, eff_price - (price * COGS_RATIO))
+            tier_orders_exact += expected_qty
+            tier_revenue += expected_qty * eff_price
+            tier_profit += expected_qty * unit_margin
+
+        tiers.append({
+            "discount_pct": disc,
+            "orders": int(round(tier_orders_exact)),
+            "revenue_lkr": round(tier_revenue, 0),
+            "net_profit_lkr": round(tier_profit, 0),
+            "is_optimal": False,
+        })
+
+    base_tier = tiers[0]
+    best_tier = max(tiers, key=lambda t: t["net_profit_lkr"])
+    profit_gain = best_tier["net_profit_lkr"] - base_tier["net_profit_lkr"]
+    min_meaningful_gain = base_tier["net_profit_lkr"] * 0.015
+
+    # Require at least +1.5% net profit lift to justify running a promotion
+    if best_tier["discount_pct"] > 0 and profit_gain < min_meaningful_gain:
+        best_tier = base_tier
+        profit_gain = 0.0
+
+    for t in tiers:
+        t["is_optimal"] = (t["discount_pct"] == best_tier["discount_pct"])
+        t["profit_delta_lkr"] = round(t["net_profit_lkr"] - base_tier["net_profit_lkr"], 0)
+
+    orders_lift_pct = round(
+        ((best_tier["orders"] - base_tier["orders"]) / max(1, base_tier["orders"])) * 100.0, 1
+    )
+
+    if best_tier["discount_pct"] == 0:
+        strategy_label = "No Discount Needed (Protect Full Margin)"
+        rationale = (
+            f"Organic demand for {day_of_week} ({weather_condition}) with {reservations_count} pax reservations "
+            f"is already strong; discounting would erode profit margin without enough extra volume."
+        )
+    else:
+        strategy_label = f"Optimal Sweet-Spot: {best_tier['discount_pct']}% Off"
+        rationale = (
+            f"For {day_of_week} {meal_shift} ({weather_condition}, {reservations_count} pax), a "
+            f"{best_tier['discount_pct']}% promo maximizes estimated net contribution profit "
+            f"(+LKR {int(profit_gain):,} vs. 0% baseline, +{orders_lift_pct}% orders) without over-discounting."
+        )
+
+    return {
+        "recommended_discount_pct": best_tier["discount_pct"],
+        "strategy_label": strategy_label,
+        "rationale": rationale,
+        "projected_orders": best_tier["orders"],
+        "baseline_orders": base_tier["orders"],
+        "orders_lift_pct": orders_lift_pct,
+        "projected_revenue_lkr": best_tier["revenue_lkr"],
+        "projected_net_profit_lkr": best_tier["net_profit_lkr"],
+        "net_profit_gain_lkr": round(profit_gain, 0),
+        "model_engine": f"Stage-2 Tuned {active_model_name} + Counterfactual Price-Elasticity Optimizer",
+        "tiers": tiers,
+    }
+
+
+@router.get("/simulator-context")
+def get_simulator_context():
+    """Returns auto-detected 7-day forecast context (Open-Meteo weather, SL holidays, Firebase reservations)."""
+    return build_7day_simulator_context()
+
+
 @router.post("/simulate")
 def simulate_demand_scenario(req: ScenarioSimulateRequest):
     """
     Interactive 'What-If' Simulation sandbox for restaurant managers.
-    Runs the active ML forecast engine across synced POS menu items under custom simulated conditions.
+    Auto-loads real weather, day, and holiday context for the selected upcoming date (next 7 days),
+    runs the active ML forecast engine across synced POS menu items, and computes the AI Sweet-Spot
+    promotion recommendation.
     """
     impact_reasons = []
-    rain_mm = 0.0
-    w_code = 2
-    if "Rain" in req.weather_condition or "Thunder" in req.weather_condition:
-        rain_mm = 22.0 if "Thunder" in req.weather_condition or "Heavy" in req.weather_condition else 6.0
-        w_code = 95 if rain_mm >= 15.0 else 63
-        impact_reasons.append(f"Monsoon / Rainy weather ({rain_mm:.0f}mm) comfort food & soup lift")
-    elif "Drizzle" in req.weather_condition:
-        rain_mm = 1.5
-        w_code = 51
-        impact_reasons.append("Evening light drizzle mild comfort preference")
-    elif "Sunny" in req.weather_condition and req.temperature_c > 29:
-        w_code = 0
-        impact_reasons.append(f"Warm weather ({req.temperature_c}°C) chilled beverage & dessert surge")
+    ctx = build_7day_simulator_context(include_recommendations=False)
+    days_by_date = {d["date"]: d for d in ctx["days"]}
+    selected_ctx = days_by_date.get(req.target_date) if req.target_date else None
+
+    if selected_ctx:
+        sim_dt = datetime.strptime(selected_ctx["date"], "%Y-%m-%d")
+        resolved_date = selected_ctx["date"]
+        resolved_day = selected_ctx["day_of_week"]
+        resolved_weather_cond = selected_ctx["weather_condition"]
+        w_code = int(selected_ctx["weather_code"])
+        resolved_temp = float(selected_ctx["temperature_c"])
+        rain_mm = float(selected_ctx["rainfall_mm"])
+        resolved_is_holiday = bool(selected_ctx["is_holiday"])
+        resolved_holiday_name = selected_ctx.get("holiday_name") or selected_ctx.get("special_event")
+        confirmed_pax = int(selected_ctx.get("confirmed_reservations_pax", 0))
+    else:
+        day_map = {"Monday": 0, "Tuesday": 1, "Wednesday": 2, "Thursday": 3, "Friday": 4, "Saturday": 5, "Sunday": 6}
+        target_dow = day_map.get(req.day_of_week, 4)
+        sim_dt = datetime.now()
+        while sim_dt.weekday() != target_dow:
+            sim_dt += timedelta(days=1)
+        resolved_date = sim_dt.strftime("%Y-%m-%d")
+        resolved_day = req.day_of_week
+        resolved_weather_cond = req.weather_condition
+        resolved_temp = float(req.temperature_c)
+        resolved_is_holiday = bool(req.is_holiday)
+        resolved_holiday_name = "Public Holiday" if resolved_is_holiday else None
+        confirmed_pax = 0
+        rain_mm = 0.0
+        w_code = 2
+        if "Rain" in resolved_weather_cond or "Thunder" in resolved_weather_cond:
+            rain_mm = 22.0 if "Thunder" in resolved_weather_cond or "Heavy" in resolved_weather_cond else 6.0
+            w_code = 95 if rain_mm >= 15.0 else 63
+        elif "Drizzle" in resolved_weather_cond:
+            rain_mm = 1.5
+            w_code = 51
+        elif "Sunny" in resolved_weather_cond and resolved_temp > 29:
+            w_code = 0
+
+    # Weather rationale
+    if rain_mm >= 15.0 or "Thunder" in resolved_weather_cond:
+        impact_reasons.append(f"Forecasted heavy rain / thunderstorm ({rain_mm:.1f}mm, {resolved_temp:.1f}°C) comfort food lift")
+    elif rain_mm >= 3.0 or "Rain" in resolved_weather_cond:
+        impact_reasons.append(f"Forecasted rain showers ({rain_mm:.1f}mm, {resolved_temp:.1f}°C) warm dining boost")
+    elif rain_mm > 0.2 or "Drizzle" in resolved_weather_cond:
+        impact_reasons.append(f"Forecasted light drizzle ({rain_mm:.1f}mm, {resolved_temp:.1f}°C) mild comfort preference")
+    elif resolved_temp >= 29.5:
+        impact_reasons.append(f"Forecasted warm weather ({resolved_temp:.1f}°C) chilled beverage & dessert surge")
+    else:
+        impact_reasons.append(f"Forecasted {resolved_weather_cond} ({resolved_temp:.1f}°C) steady dining conditions")
 
     res_lift = (req.reservations_count - 40) * 0.003
     if res_lift > 0:
-        impact_reasons.append(f"High booked reservations of {req.reservations_count} pax (+{round(res_lift*100, 1)}%)")
+        impact_reasons.append(f"Simulated reservations of {req.reservations_count} pax (+{round(res_lift*100, 1)}% lift)")
+    elif res_lift == 0:
+        impact_reasons.append(f"Standard reservation baseline of {req.reservations_count} pax (0.0%)")
     else:
-        impact_reasons.append(f"Lower reservation baseline ({round(res_lift*100, 1)}%)")
+        impact_reasons.append(f"Lower reservation volume of {req.reservations_count} pax ({round(res_lift*100, 1)}%)")
 
-    if req.is_holiday:
-        impact_reasons.append("Public Holiday / Poya traffic boost")
-    if req.day_of_week in ["Friday", "Saturday", "Sunday"]:
-        impact_reasons.append(f"{req.day_of_week} weekend dining surge")
+    if resolved_is_holiday:
+        impact_reasons.append(f"Auto-detected Holiday: {resolved_holiday_name or 'Public Holiday'} traffic boost")
+    elif resolved_holiday_name:
+        impact_reasons.append(f"Auto-detected Special Event: {resolved_holiday_name}")
+
+    day_reason_map = {
+        "Monday": "Monday post-weekend weekday baseline",
+        "Tuesday": "Tuesday midweek slow dining pace",
+        "Wednesday": "Wednesday midweek steady dining pace",
+        "Thursday": "Thursday pre-weekend momentum build-up",
+        "Friday": "Friday weekend dining surge",
+        "Saturday": "Saturday peak dine-in surge",
+        "Sunday": "Sunday family dining surge",
+    }
+    impact_reasons.append(day_reason_map.get(resolved_day, f"{resolved_day} regular dining service"))
+
     if req.active_promo_pct > 0:
         promo_lift = req.active_promo_pct * 0.012
-        impact_reasons.append(f"Active {req.active_promo_pct}% promotion boost (+{round(promo_lift*100, 1)}%)")
-
-    # Resolve target datetime matching requested day_of_week
-    day_map = {"Monday": 0, "Tuesday": 1, "Wednesday": 2, "Thursday": 3, "Friday": 4, "Saturday": 5, "Sunday": 6}
-    target_dow = day_map.get(req.day_of_week, 4)
-    sim_dt = datetime.now()
-    while sim_dt.weekday() != target_dow:
-        sim_dt += timedelta(days=1)
+        impact_reasons.append(f"Active {req.active_promo_pct:g}% promotion boost (+{round(promo_lift*100, 1)}%)")
 
     sim_weather = {
-        "weather_condition": req.weather_condition,
+        "weather_condition": resolved_weather_cond,
         "weather_code": w_code,
-        "temperature_c": req.temperature_c,
+        "temperature_c": resolved_temp,
         "rainfall_mm": rain_mm,
     }
     sim_calendar = {
-        "day_name": req.day_of_week,
-        "is_holiday": req.is_holiday,
-        "holiday_status": "Simulated Holiday" if req.is_holiday else "Regular Service",
-        "local_events": "Simulated Public Holiday" if req.is_holiday else "Regular Service",
+        "day_name": resolved_day,
+        "is_holiday": resolved_is_holiday,
+        "holiday_status": resolved_holiday_name if resolved_is_holiday else "Regular Service",
+        "local_events": resolved_holiday_name if resolved_holiday_name else "Regular Service",
     }
     sim_reservations = {
         "multiplier_boost": res_lift,
@@ -1790,20 +2177,42 @@ def simulate_demand_scenario(req: ScenarioSimulateRequest):
     sim_promotions = {
         "has_active_promo": req.active_promo_pct > 0,
         "discount_pct": req.active_promo_pct,
-        "active_promotions": f"{int(req.active_promo_pct)}% Simulated Flash Campaign",
+        "active_promotions": f"{req.active_promo_pct:g}% Simulated Flash Campaign",
     }
 
-    baseline_items = compute_live_menu_forecasts(
-        fetch_live_weather_intelligence(),
-        fetch_live_calendar_and_event_intelligence(),
-    )
-    baseline_map = {it["id"]: it["predicted_demand_today"] for it in baseline_items}
+    prefetched_catalog = sync_pos_menu_and_orders_into_forecast()
 
-    sim_live_items = compute_live_menu_forecasts(
-        sim_weather, sim_calendar, sim_reservations, sim_promotions, target_dt=sim_dt
+    # Baseline 0%-promo ML forecast for the selected date (used for both comparison and Sweet-Spot Recommender)
+    zero_promo_items = compute_live_menu_forecasts(
+        sim_weather,
+        sim_calendar,
+        sim_reservations,
+        {"has_active_promo": False, "discount_pct": 0.0, "active_promotions": "Regular Pricing"},
+        target_dt=sim_dt,
+        prefetched_catalog=prefetched_catalog,
     )
+    baseline_map = {it["id"]: it["predicted_demand_today"] for it in zero_promo_items}
 
-    shift_scale = 0.45 if req.meal_shift == "Lunch" else (0.55 if req.meal_shift == "Dinner" else 1.0)
+    if req.active_promo_pct > 0:
+        sim_live_items = compute_live_menu_forecasts(
+            sim_weather,
+            sim_calendar,
+            sim_reservations,
+            sim_promotions,
+            target_dt=sim_dt,
+            prefetched_catalog=prefetched_catalog,
+        )
+    else:
+        sim_live_items = zero_promo_items
+
+    shift_scale_map = {
+        "Breakfast": 0.22,
+        "Lunch": 0.38,
+        "Dinner": 0.40,
+        "Full Day": 1.00,
+    }
+    shift_scale = shift_scale_map.get(req.meal_shift, 1.0)
+
     simulated_items = []
     total_sim_demand = 0
     total_sim_prep = 0
@@ -1812,7 +2221,7 @@ def simulate_demand_scenario(req: ScenarioSimulateRequest):
     for item in sim_live_items:
         if item.get("status") == "Unavailable":
             continue
-        orig_demand = baseline_map.get(item["id"], item["predicted_demand_today"])
+        orig_demand = max(3, int(round(baseline_map.get(item["id"], item["predicted_demand_today"]) * shift_scale)))
         sim_demand = max(3, int(round(item["predicted_demand_today"] * shift_scale)))
         sim_buffer = max(2, int(round(sim_demand * 0.15)))
         sim_prep = sim_demand + sim_buffer
@@ -1825,30 +2234,46 @@ def simulate_demand_scenario(req: ScenarioSimulateRequest):
             "simulated_demand": sim_demand,
             "simulated_prep": sim_prep,
             "simulated_buffer": sim_buffer,
-            "variance": f"{round(((sim_demand - item['historical_avg']) / max(1, item['historical_avg'])) * 100, 1):+}%",
+            "variance": f"{round(((sim_demand - max(1, orig_demand)) / max(1, orig_demand)) * 100, 1):+}%",
             "price": item["price"]
         })
         total_sim_demand += sim_demand
         total_sim_prep += sim_prep
         total_base_demand += max(1, item["historical_avg"])
 
-    composite_multiplier = round(total_sim_demand / max(1, total_base_demand), 2)
+    composite_multiplier = round(total_sim_demand / max(1, total_base_demand * shift_scale), 2)
+
+    promo_recommendation = compute_sweet_spot_promo_recommendation(
+        base_zero_promo_items=zero_promo_items,
+        shift_scale=shift_scale,
+        day_of_week=resolved_day,
+        rain_mm=rain_mm,
+        is_holiday=resolved_is_holiday,
+        reservations_count=req.reservations_count,
+        meal_shift=req.meal_shift,
+        weather_condition=resolved_weather_cond,
+    )
 
     return {
         "status": "success",
         "scenario_applied": {
-            "weather": req.weather_condition,
-            "temp": f"{req.temperature_c}°C",
+            "date": resolved_date,
+            "weather": resolved_weather_cond,
+            "temp": f"{resolved_temp:.1f}°C",
+            "rainfall_mm": rain_mm,
             "reservations": req.reservations_count,
-            "holiday": req.is_holiday,
-            "promo": f"{req.active_promo_pct}% off",
-            "day": req.day_of_week,
+            "confirmed_reservations_pax": confirmed_pax,
+            "holiday": resolved_is_holiday,
+            "holiday_name": resolved_holiday_name,
+            "promo": f"{req.active_promo_pct:g}% off",
+            "day": resolved_day,
             "shift": req.meal_shift
         },
         "composite_multiplier": composite_multiplier,
         "total_simulated_demand": total_sim_demand,
         "total_simulated_prep": total_sim_prep,
         "impact_reasons": impact_reasons,
+        "promo_recommendation": promo_recommendation,
         "simulated_items": simulated_items
     }
 
