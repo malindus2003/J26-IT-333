@@ -1,0 +1,253 @@
+{
+  "Random Forest (Tuned)": {
+    "cv_best_rmse": 1.7731,
+    "test_metrics": {
+      "Model": "Random Forest (Tuned)",
+      "MAE (Portions)": 0.358,
+      "RMSE": 0.8746,
+      "R2": 0.5247,
+      "MAPE (%) on Active Orders": 75.38,
+      "CV Best RMSE": 1.7731,
+      "Tune Time (s)": 57.1
+    },
+    "best_params": {
+      "n_estimators": 100,
+      "min_samples_split": 10,
+      "min_samples_leaf": 5,
+      "max_features": "sqrt",
+      "max_depth": 8
+    },
+    "tune_time_sec": 57.1
+  },
+  "XGBoost (Tuned)": {
+    "cv_best_rmse": 1.8288,
+    "test_metrics": {
+      "Model": "XGBoost (Tuned)",
+      "MAE (Portions)": 0.3493,
+      "RMSE": 0.8962,
+      "R2": 0.501,
+      "MAPE (%) on Active Orders": 75.84,
+      "CV Best RMSE": 1.8288,
+      "Tune Time (s)": 129.2
+    },
+    "best_params": {
+      "subsample": 0.9,
+      "reg_lambda": 5.0,
+      "reg_alpha": 0.1,
+      "objective": "reg:squarederror",
+      "n_estimators": 150,
+      "min_child_weight": 10,
+      "max_depth": 4,
+      "learning_rate": 0.04,
+      "colsample_bytree": 0.8
+    },
+    "tune_time_sec": 129.2
+  },
+  "LightGBM (Tuned)": {
+    "cv_best_rmse": 1.7926,
+    "test_metrics": {
+      "Model": "LightGBM (Tuned)",
+      "MAE (Portions)": 0.3576,
+      "RMSE": 1.0681,
+      "R2": 0.2911,
+      "MAPE (%) on Active Orders": 77.32,
+      "CV Best RMSE": 1.7926,
+      "Tune Time (s)": 52.0
+    },
+    "best_params": {
+      "subsample": 1.0,
+      "objective": "poisson",
+      "num_leaves": 95,
+      "n_estimators": 600,
+      "min_child_samples": 50,
+      "max_depth": 5,
+      "learning_rate": 0.02,
+      "colsample_bytree": 0.7
+    },
+    "tune_time_sec": 52.0
+  },
+  "HistGradientBoosting (Tuned)": {
+    "cv_best_rmse": 1.8217,
+    "test_metrics": {
+      "Model": "HistGradientBoosting (Tuned)",
+      "MAE (Portions)": 0.3569,
+      "RMSE": 0.9256,
+      "R2": 0.4678,
+      "MAPE (%) on Active Orders": 75.22,
+      "CV Best RMSE": 1.8217,
+      "Tune Time (s)": 36.2
+    },
+    "best_params": {
+      "min_samples_leaf": 20,
+      "max_leaf_nodes": 15,
+      "max_iter": 350,
+      "max_depth": 4,
+      "loss": "squared_error",
+      "learning_rate": 0.05,
+      "l2_regularization": 5.0
+    },
+    "tune_time_sec": 36.2
+  },
+  "Extra Trees (Tuned)": {
+    "cv_best_rmse": 1.7758,
+    "test_metrics": {
+      "Model": "Extra Trees (Tuned)",
+      "MAE (Portions)": 0.3772,
+      "RMSE": 0.8553,
+      "R2": 0.5455,
+      "MAPE (%) on Active Orders": 73.18,
+      "CV Best RMSE": 1.7758,
+      "Tune Time (s)": 40.7
+    },
+    "best_params": {
+      "n_estimators": 100,
+      "min_samples_split": 5,
+      "min_samples_leaf": 5,
+      "max_features": 0.5,
+      "max_depth": 8
+    },
+    "tune_time_sec": 40.7
+  },
+  "MLP Neural Network (Tuned)": {
+    "cv_best_rmse": 1.655,
+    "test_metrics": {
+      "Model": "MLP Neural Network (Tuned)",
+      "MAE (Portions)": 0.4643,
+      "RMSE": 0.9585,
+      "R2": 0.4292,
+      "MAPE (%) on Active Orders": 68.9,
+      "CV Best RMSE": 1.655,
+      "Tune Time (s)": 73.4
+    },
+    "best_params": {
+      "mlp__learning_rate_init": 0.01,
+      "mlp__hidden_layer_sizes": [
+        64
+      ],
+      "mlp__alpha": 0.1
+    },
+    "tune_time_sec": 73.4
+  },
+  "Ridge Linear (Tuned)": {
+    "cv_best_rmse": 1.6928,
+    "test_metrics": {
+      "Model": "Ridge Linear (Tuned)",
+      "MAE (Portions)": 0.3376,
+      "RMSE": 0.9379,
+      "R2": 0.4535,
+      "MAPE (%) on Active Orders": 78.56,
+      "CV Best RMSE": 1.6928,
+      "Tune Time (s)": 1.1
+    },
+    "best_params": {
+      "ridge__alpha": 500.0
+    },
+    "tune_time_sec": 1.1
+  },
+  "XGBoost (Stage 2 GridSearch)": {
+    "cv_best_rmse": 1.8355,
+    "test_metrics": {
+      "Model": "XGBoost (Stage 2 GridSearch)",
+      "MAE (Portions)": 0.3488,
+      "RMSE": 0.8742,
+      "R2": 0.5252,
+      "MAPE (%) on Active Orders": 75.36,
+      "CV Best RMSE": 1.8355,
+      "Tune Time (s)": 68.9
+    },
+    "grid_best_params": {
+      "learning_rate": 0.04,
+      "max_depth": 4,
+      "min_child_weight": 10,
+      "n_estimators": 150
+    },
+    "best_params": {
+      "objective": "reg:squarederror",
+      "colsample_bytree": 0.8,
+      "learning_rate": 0.04,
+      "max_depth": 4,
+      "min_child_weight": 10,
+      "n_estimators": 150,
+      "reg_alpha": 0.1,
+      "reg_lambda": 3.0,
+      "subsample": 0.85,
+      "tree_method": "hist"
+    },
+    "grid_combinations": 12,
+    "tune_time_sec": 68.9
+  },
+  "Extra Trees (Stage 2 GridSearch)": {
+    "cv_best_rmse": 1.7758,
+    "test_metrics": {
+      "Model": "Extra Trees (Stage 2 GridSearch)",
+      "MAE (Portions)": 0.3772,
+      "RMSE": 0.8553,
+      "R2": 0.5455,
+      "MAPE (%) on Active Orders": 73.18,
+      "CV Best RMSE": 1.7758,
+      "Tune Time (s)": 74.9
+    },
+    "grid_best_params": {
+      "max_depth": 8,
+      "max_features": 0.5,
+      "min_samples_leaf": 5,
+      "n_estimators": 100
+    },
+    "best_params": {
+      "max_depth": 8,
+      "max_features": 0.5,
+      "min_samples_leaf": 5,
+      "min_samples_split": 5,
+      "n_estimators": 100
+    },
+    "grid_combinations": 16,
+    "tune_time_sec": 74.9
+  },
+  "Random Forest (Stage 2 GridSearch)": {
+    "cv_best_rmse": 1.7551,
+    "test_metrics": {
+      "Model": "Random Forest (Stage 2 GridSearch)",
+      "MAE (Portions)": 0.3507,
+      "RMSE": 0.8609,
+      "R2": 0.5395,
+      "MAPE (%) on Active Orders": 75.82,
+      "CV Best RMSE": 1.7551,
+      "Tune Time (s)": 24.6
+    },
+    "grid_best_params": {
+      "max_depth": 10,
+      "max_features": "sqrt",
+      "min_samples_leaf": 3,
+      "n_estimators": 150
+    },
+    "best_params": {
+      "max_depth": 10,
+      "max_features": "sqrt",
+      "min_samples_leaf": 3,
+      "min_samples_split": 10,
+      "n_estimators": 150
+    },
+    "grid_combinations": 8,
+    "tune_time_sec": 24.6
+  },
+  "Ridge Linear (Stage 2 GridSearch)": {
+    "cv_best_rmse": 1.6843,
+    "test_metrics": {
+      "Model": "Ridge Linear (Stage 2 GridSearch)",
+      "MAE (Portions)": 0.3379,
+      "RMSE": 0.9412,
+      "R2": 0.4496,
+      "MAPE (%) on Active Orders": 78.66,
+      "CV Best RMSE": 1.6843,
+      "Tune Time (s)": 1.4
+    },
+    "grid_best_params": {
+      "ridge__alpha": 1000.0
+    },
+    "best_params": {
+      "ridge__alpha": 1000.0
+    },
+    "grid_combinations": 6,
+    "tune_time_sec": 1.4
+  }
+}

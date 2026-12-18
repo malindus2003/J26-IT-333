@@ -1,332 +1,712 @@
+import { measuredWeightText, measuredWeightNote } from '../utils/weightTelemetry';
 import React, { useState, useEffect } from 'react';
-import { Scale, Layers, AlertTriangle, ArrowRight, Building2, Cpu, Plus } from 'lucide-react';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Banknote,
+  Building2,
+  Info,
+  Plus,
+  Recycle,
+  ScanLine,
+  Scale,
+  Trash2,
+  Leaf,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid
+} from 'recharts';
 import axios from 'axios';
 import WasteRegistrationModal from './WasteRegistrationModal';
 import WasteBinDetailsModal from './WasteBinDetailsModal';
 import RecyclingCompanyModal from './RecyclingCompanyModal';
+import FoodWasteRecognition from './FoodWasteRecognition';
+
+function formatSensorTime(timestamp) {
+  if (!timestamp) return 'No data';
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function getBinTelemetryState(comp) {
+  if (!comp) {
+    return {
+      badge: 'Not connected',
+      statusText: 'Not connected',
+      fillText: 'No data',
+      weightText: 'No data',
+      dotClass: 'bg-slate-400',
+      badgeClass: 'text-slate-500 dark:text-slate-400',
+      isStale: false,
+      noEcho: false,
+    };
+  }
+
+  // Food bin (Real ESP32 ultrasonic hardware target)
+  if (comp.id === 'food') {
+    const hasUpdate = Boolean(comp.last_sensor_update);
+    const updateTime = hasUpdate ? new Date(comp.last_sensor_update).getTime() : 0;
+    const isStale = hasUpdate && (Date.now() - updateTime > 15000);
+    const isNoEcho = comp.sensor_status === 'no_echo' || (hasUpdate && comp.fill_level_percent == null && comp.status === 'Sensor Unavailable');
+
+    if (!hasUpdate) {
+      return {
+        badge: 'Waiting for ESP32',
+        statusText: 'Awaiting ESP32',
+        fillText: 'No data',
+        weightText: 'No data',
+        dotClass: 'bg-slate-400',
+        badgeClass: 'text-slate-500 dark:text-slate-400',
+        isStale: false,
+        noEcho: false,
+      };
+    }
+
+    if (isStale) {
+      return {
+        badge: 'No update for 15 s',
+        statusText: 'Stale',
+        fillText: comp.fill_level_percent != null ? `${comp.fill_level_percent}% (Stale)` : 'No data',
+        weightText: measuredWeightText(comp),
+        dotClass: 'bg-amber-500',
+        badgeClass: 'text-amber-700 dark:text-amber-400 font-medium',
+        isStale: true,
+        noEcho: false,
+      };
+    }
+
+    if (isNoEcho) {
+      return {
+        badge: 'Online, no sensor echo',
+        statusText: 'No echo',
+        fillText: 'No data (No echo)',
+        weightText: measuredWeightText(comp),
+        dotClass: 'bg-amber-500 animate-pulse',
+        badgeClass: 'text-amber-700 dark:text-amber-400 font-medium',
+        isStale: false,
+        noEcho: true,
+      };
+    }
+
+    return {
+      badge: 'Live from ESP32',
+      statusText: comp.status || 'Normal',
+      fillText: comp.fill_level_percent != null ? `${comp.fill_level_percent}%` : 'No data',
+      weightText: measuredWeightText(comp),
+      dotClass: 'bg-emerald-500 animate-pulse',
+      badgeClass: 'text-emerald-700 dark:text-emerald-400 font-medium',
+      isStale: false,
+      noEcho: false,
+    };
+  }
+
+  // General waste
+  if (comp.id === 'general' || comp.status === 'Not connected') {
+    return {
+      badge: 'Not connected',
+      statusText: 'Not connected',
+      fillText: 'No data',
+      weightText: 'No data',
+      dotClass: 'bg-slate-400',
+      badgeClass: 'text-slate-500 dark:text-slate-400',
+      isStale: false,
+      noEcho: false,
+    };
+  }
+
+  // Plastic & Paper (Demo compartments)
+  return {
+    badge: 'Demo data',
+    statusText: comp.status || 'Normal',
+    fillText: comp.fill_level_percent != null ? `${comp.fill_level_percent}%` : 'No data',
+    weightText: measuredWeightText(comp),
+    dotClass: 'bg-slate-400',
+    badgeClass: 'text-slate-500 dark:text-slate-400',
+    isStale: false,
+    noEcho: false,
+  };
+}
+
+const card = 'rounded-2xl border border-slate-200/70 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900';
+const lift = 'transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0';
+const muted = 'text-slate-500 dark:text-slate-400';
+const heading = 'text-sm font-semibold text-slate-900 dark:text-white';
+const primaryButton = 'inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-emerald-700 hover:shadow-md active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
+const secondaryButton = 'inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition-all duration-200 hover:bg-slate-50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800';
+const linkButton = 'inline-flex items-center gap-1 text-sm font-medium text-emerald-700 transition-all hover:gap-2 hover:underline dark:text-emerald-400';
+
+const TABS = [
+  { id: 'overview', label: 'Overview', icon: Trash2 },
+  { id: 'recognition', label: 'Food scanner', icon: ScanLine },
+  { id: 'analytics', label: 'Trends', icon: Leaf },
+  { id: 'recycling', label: 'Recycling', icon: Recycle },
+];
+
+
+// Colour is reserved for states that need attention.
+function getTone(status, tState = {}) {
+  if (tState.isStale || tState.noEcho || status === 'Almost Full') {
+    return { pill: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400', bar: 'bg-amber-500', ring: '#d97706' };
+  }
+  if (status === 'Full') {
+    return { pill: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400', bar: 'bg-rose-500', ring: '#e11d48' };
+  }
+  return { pill: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300', bar: 'bg-emerald-500', ring: '#059669' };
+}
+
+function Pill({ tone, children }) {
+  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{children}</span>;
+}
+
+function Ring({ percent, color, label }) {
+  const circumference = 226.2;
+  const has = percent != null;
+  return (
+    <div className="relative h-[88px] w-[88px] shrink-0">
+      <svg width="88" height="88" viewBox="0 0 88 88" role="img" aria-label={label}>
+        <circle cx="44" cy="44" r="36" fill="none" strokeWidth="10" className="stroke-slate-100 dark:stroke-slate-800" />
+        {has && (
+          <circle
+            cx="44" cy="44" r="36" fill="none" strokeWidth="10" strokeLinecap="round"
+            stroke={color}
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - Math.min(Math.max(percent, 0), 100) / 100)}
+            transform="rotate(-90 44 44)"
+            style={{ transition: 'stroke-dashoffset 0.6s ease' }}
+          />
+        )}
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-xl font-bold tabular-nums text-slate-900 dark:text-white">
+        {has ? `${percent}%` : '–'}
+      </span>
+    </div>
+  );
+}
+
+function FillBar({ percent, tone }) {
+  return (
+    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+      {percent != null && (
+        <div className={`h-full rounded-full transition-all duration-500 ${tone}`} style={{ width: `${percent}%` }} />
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, note, icon: Icon, accent = 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400' }) {
+  return (
+    <div className={`${card} ${lift} flex flex-col justify-between gap-5 p-6`}>
+      <span className={`flex h-11 w-11 items-center justify-center rounded-2xl ${accent}`}>
+        <Icon className="h-5 w-5" />
+      </span>
+      <div className="min-w-0">
+        <dt className={`text-sm ${muted}`}>{label}</dt>
+        <dd className="mt-1 truncate text-3xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">{value}</dd>
+        <dd className={`mt-1 text-xs ${muted}`}>{note}</dd>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className={muted}>{label}</span>
+      <span className="text-right tabular-nums text-slate-800 dark:text-slate-200">{value}</span>
+    </div>
+  );
+}
+
+function SectionTitle({ title, note, children }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h3 className={heading}>{title}</h3>
+        {note && <p className={`mt-0.5 text-xs ${muted}`}>{note}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 export default function SmartWasteBinDashboard({ isDarkMode }) {
+  // Navigation internal tabs: 'overview', 'recognition', 'analytics', 'recycling'
+  const [activeTab, setActiveTab] = useState('overview');
+  // Analytics date filter: 7, 14, 30 days
+  const [daysFilter, setDaysFilter] = useState(7);
+
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState(null);
   const [selectedCompartment, setSelectedCompartment] = useState(null);
   const [isRegistrationOpen, setIsRegistrationOpen] = useState(false);
   const [isCompanyRegistrationOpen, setIsCompanyRegistrationOpen] = useState(false);
+  const [recyclingCompanies, setRecyclingCompanies] = useState([]);
 
   useEffect(() => {
-    fetchWasteData();
-  }, []);
+    fetchWasteData(daysFilter, false);
+    fetchRecyclingCompanies();
 
-  const fetchWasteData = async () => {
+    const intervalId = setInterval(() => {
+      fetchWasteData(daysFilter, true);
+    }, 2000);
+
+    return () => clearInterval(intervalId);
+  }, [daysFilter]);
+
+  const fetchWasteData = async (days = 7, isPolling = false) => {
     try {
-      setLoading(true);
-      const res = await axios.get("http://localhost:8000/api/waste/metrics");
+      if (!isPolling) setLoading(true);
+      const res = await axios.get(`http://localhost:8000/api/waste/metrics?days=${days}`);
       setData(res.data);
+      setApiError(null);
     } catch (err) {
-      console.error("Failed to load waste metrics, using fallback:", err);
-      setData({
-        researcher: "Pathirana P.R.T (IT23324060)",
-        module: "Component 4: Three-Bin Waste Identification and Monitoring",
-        description: "Dedicated Food, Plastic, and Paper bins with IoT fill-level and weight monitoring.",
-        hardware_status: {
-          mcu: "ESP32 Wi-Fi / MQTT Controller (Online)",
-          bin_array: "3 Dedicated Bins: Food / Plastic / Paper",
-          load_cells: "3x HX711 Load Cells Calibrated",
-          ultrasonic_sensors: "3x HC-SR04 Fill Sensors Active"
-        },
-        full_bin_threshold_percent: 90,
-        registered_recycling_company_count: 0,
-        total_food_waste_today_kg: 28.5,
-        total_cost_loss_today: "LKR 10,900.00",
-        estimated_monthly_saving_potential: "LKR 84,500.00",
-        compartments: [
-          { id: "food", name: "Food Waste Bin", waste_type: "Food", fill_level_percent: 78.5, current_weight_kg: 18.2, capacity_kg: 25.0, ultrasonic_distance_cm: 8.5, status: "Almost Full", last_sensor_update: new Date().toISOString(), frequent_items: ["Leftover Cooked Rice (6.2 kg)", "Vegetable Peelings (4.8 kg)", "Chicken Bones (3.5 kg)", "Plate Scraps (3.7 kg)"], cost_loss_today: "LKR 7,450.00" },
-          { id: "plastic", name: "Plastic Waste Bin", waste_type: "Plastic", fill_level_percent: 42.0, current_weight_kg: 4.1, capacity_kg: 12.0, status: "Normal", last_sensor_update: new Date().toISOString() },
-          { id: "paper", name: "Paper Waste Bin", waste_type: "Paper", fill_level_percent: 35.0, current_weight_kg: 3.8, capacity_kg: 15.0, status: "Normal", last_sensor_update: new Date().toISOString() }
-        ],
-        waste_composition: [
-          { category: "Leftover Rice & Grains", weight_kg: 7.4, percentage: 34.5, cost_rs: 2800, color: "#f59e0b" },
-          { category: "Vegetable Cuttings & Trimmings", weight_kg: 5.2, percentage: 24.2, cost_rs: 1850, color: "#10b981" },
-          { category: "Meat & Seafood Bones/Trimmings", weight_kg: 3.8, percentage: 17.7, cost_rs: 3200, color: "#ef4444" },
-          { category: "Bakery & Bread Waste", weight_kg: 2.6, percentage: 12.1, cost_rs: 950, color: "#8b5cf6" },
-          { category: "Spoiled / Overripe Produce", weight_kg: 2.5, percentage: 11.5, cost_rs: 1100, color: "#ec4899" }
-        ],
-        daily_trend: [
-          { day: "Mon", total_food_waste_kg: 21.4, cost_loss_rs: 8200 },
-          { day: "Tue", total_food_waste_kg: 19.8, cost_loss_rs: 7600 },
-          { day: "Wed", total_food_waste_kg: 24.5, cost_loss_rs: 9400 },
-          { day: "Thu", total_food_waste_kg: 18.2, total_cost_loss: 7100 },
-          { day: "Fri (Today)", total_food_waste_kg: 28.5, cost_loss_rs: 10900 },
-          { day: "Sat (Projected)", total_food_waste_kg: 34.0, cost_loss_rs: 13200 },
-          { day: "Sun (Projected)", total_food_waste_kg: 31.5, cost_loss_rs: 12100 }
-        ],
-        waste_reduction_recommendations: [
-          "Rice Portioning Notice: Cooked rice accounts for 34.5% of daily food waste. Reduce the default plate portion by 15% and offer free refills on request.",
-          "Vegetable Trim Optimization: 5.2 kg vegetable cuttings detected today. Shift clean carrot/onion scraps to stock pot simmering.",
-          "Closed Feedback to Component 1: Excessive Seafood Rice waste on Thursdays (-8% demand adjustment recommended for next cycle)."
-        ]
-      });
+      console.error('Failed to load waste metrics from API:', err);
+      if (!isPolling) {
+        setApiError('The backend is not responding. Start it and try again.');
+        setData(null);
+      }
     } finally {
-      setLoading(false);
+      if (!isPolling) setLoading(false);
     }
   };
 
-  if (loading || !data) {
+  const fetchRecyclingCompanies = async () => {
+    try {
+      const res = await axios.get('http://localhost:8000/api/waste/recycling-companies');
+      setRecyclingCompanies(res.data.companies || []);
+    } catch (err) {
+      console.warn('Could not fetch recycling companies:', err);
+    }
+  };
+
+  if (loading && !data) {
     return (
-      <div className="glass-panel p-12 text-center text-slate-500 rounded-2xl">
-        <div className="animate-spin h-8 w-8 border-2 border-rose-500 border-t-transparent rounded-full mx-auto mb-3"></div>
-        <p className="text-xs font-bold font-mono">Loading Smart Waste Bin Telemetry...</p>
+      <div className={`${card} p-12 text-center`}>
+        <div className="mx-auto mb-3 h-6 w-6 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
+        <p className={`text-sm ${muted}`}>Loading waste data…</p>
       </div>
     );
   }
 
-  return (
-    <div className="space-y-6">
-      
-      {/* Top Banner */}
-      <div className="glass-panel p-3.5 sm:p-6 rounded-xl sm:rounded-2xl space-y-3.5 sm:space-y-5 bg-white dark:bg-slate-900 border border-[#d1ded5] dark:border-slate-800">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 border-b border-slate-200 dark:border-slate-800 pb-3 sm:pb-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">Three-Bin Waste Identification & Monitoring</h2>
-              <span className="text-[10px] sm:text-xs px-2.5 py-0.5 rounded bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 font-bold">
-                Food Analytics & Recycling Alerts
-              </span>
-            </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-              Dedicated Food, Plastic, and Paper bins with IoT weight sensing, fill-level monitoring, and full-bin quotation alerts
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsCompanyRegistrationOpen(true)}
-                className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 shadow-2xs transition hover:bg-emerald-100 focus:outline-none dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400 dark:hover:bg-emerald-500/20 cursor-pointer"
-              >
-                <Building2 className="h-3.5 w-3.5" /> Register Recycler
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsRegistrationOpen(true)}
-                className="flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white shadow-md shadow-rose-600/20 transition hover:bg-rose-500 focus:outline-none cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add Wastage
-              </button>
-            </div>
-            
-            <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
-              <div>
-                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase block">Total Food Waste</span>
-                <div className="text-base sm:text-xl font-black text-rose-600 dark:text-rose-400">{data.total_food_waste_today_kg} kg</div>
-              </div>
-              <div className="border-l border-slate-200 dark:border-slate-800 pl-3">
-                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase block">Cost Loss</span>
-                <div className="text-base sm:text-xl font-black text-amber-600 dark:text-amber-400">{data.total_cost_loss_today}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Hardware Status */}
-        <div className="flex flex-wrap gap-2 mt-2">
-          <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-sm">
-            <Cpu className="h-4 w-4 text-sky-600 dark:text-sky-400" /> {data.hardware_status.mcu}
-          </span>
-          <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-sm">
-            <Scale className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> {data.hardware_status.load_cells}
-          </span>
-          <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-sm">
-            <Layers className="h-4 w-4 text-purple-600 dark:text-purple-400" /> {data.hardware_status.bin_array}
-          </span>
-          <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-sm">
-            <Layers className="h-4 w-4 text-amber-600 dark:text-amber-400" /> {data.hardware_status.ultrasonic_sensors}
-          </span>
-        </div>
+  if (apiError && !data) {
+    return (
+      <div className={`${card} space-y-3 p-10 text-center`}>
+        <AlertTriangle className="mx-auto h-6 w-6 text-rose-600" />
+        <h3 className={heading}>Can’t reach the waste service</h3>
+        <p className={`mx-auto max-w-md text-sm ${muted}`}>{apiError}</p>
+        <button type="button" onClick={() => fetchWasteData(daysFilter)} className={primaryButton}>
+          Retry
+        </button>
       </div>
+    );
+  }
 
-      {/* Three Smart Bins - Real-Time Status */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {data.compartments.map((comp) => (
-          <button
-            type="button"
-            key={comp.id}
-            onClick={() => setSelectedCompartment(comp)}
-            className={`glass-panel p-5 rounded-2xl border flex flex-col justify-between text-left transition-all duration-200 hover:-translate-y-1 hover:border-rose-400/60 hover:shadow-lg hover:shadow-rose-500/10 focus:outline-none focus:ring-2 focus:ring-rose-500/70 ${
-              comp.status === 'Full'
-                ? 'border-rose-400 bg-rose-50/30 dark:border-rose-500/50 dark:bg-rose-950/20'
-                : comp.status === 'Almost Full'
-                  ? 'border-amber-400 bg-amber-50/30 dark:border-amber-500/50 dark:bg-amber-950/20'
-                : 'border-slate-200 dark:border-slate-800'
-            }`}
-            aria-label={`View live telemetry for ${comp.name}`}
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900 dark:text-white">{comp.name}</span>
-                <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
-                  comp.status === 'Full'
-                    ? 'bg-rose-600 text-white animate-pulse'
-                    : comp.status === 'Almost Full'
-                      ? 'bg-amber-500 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                }`}>
-                  {comp.status.toUpperCase()}
-                </span>
+  const foodBin = data.compartments.find((c) => c.id === 'food');
+  const foodState = getBinTelemetryState(foodBin);
+  const attentionBins = data.compartments.filter((c) => {
+    const s = getBinTelemetryState(c);
+    return s.isStale || s.noEcho || c.status === 'Full' || c.status === 'Almost Full';
+  });
+  const sensorLabel = foodState.badge === 'Live from ESP32' ? 'Sensor live' : foodState.badge;
+  const waitingForData = !foodBin?.last_sensor_update;
+  const heroTone = attentionBins.length
+    ? 'bg-amber-700'
+    : waitingForData
+      ? 'bg-slate-700 dark:bg-slate-800'
+      : 'bg-emerald-700';
+  const trend = (data.daily_trend || []).slice(-7);
+  const weekMax = Math.max(0, ...trend.map((t) => Number(t.total_food_waste_kg) || 0));
+  const weekDays = trend.map((t) => {
+    const kg = Number(t.total_food_waste_kg) || 0;
+    return { day: String(t.day).replace(/ \(.*\)$/, ''), kg: Math.round(kg * 10) / 10, pct: weekMax ? (kg / weekMax) * 100 : 0 };
+  });
+  const axisColor = isDarkMode ? '#64748b' : '#94a3b8';
+  const gridColor = isDarkMode ? '#1e293b' : '#f1f5f9';
+  const tooltipStyle = {
+    backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
+    border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
+    borderRadius: '8px',
+    fontSize: '12px',
+    color: isDarkMode ? '#f8fafc' : '#0f172a',
+  };
+
+  return (
+    <div className="space-y-8">
+
+      {/* Header */}
+      <header className="space-y-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">Smart waste bins</h2>
+            <p className={`mt-1 text-sm ${muted}`}>See how full your bins are and what is being thrown away.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setIsCompanyRegistrationOpen(true)} className={secondaryButton}>
+              <Building2 className="h-4 w-4" /> Add partner
+            </button>
+            <button type="button" onClick={() => setIsRegistrationOpen(true)} className={primaryButton}>
+              <Plus className="h-4 w-4" /> Log waste
+            </button>
+          </div>
+        </div>
+
+        <nav className="no-scrollbar inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1 dark:bg-slate-800/60">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-all duration-200 ${
+                  active
+                    ? 'bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-400'
+                    : `hover:text-slate-800 dark:hover:text-slate-200 ${muted}`
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {activeTab === 'overview' && (
+        <div className="space-y-8">
+
+          <section className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+            <div className={`flex min-h-[13rem] flex-col justify-between gap-6 rounded-3xl p-7 text-white shadow-sm lg:col-span-2 ${heroTone}`}>
+              <span className="inline-flex w-fit items-center gap-2 text-sm font-medium">
+                <span className={`h-2.5 w-2.5 rounded-full ${waitingForData ? 'bg-white/60' : 'bg-emerald-200'}`} />
+                {sensorLabel}
+              </span>
+              <div>
+                <p className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+                  {attentionBins.length
+                    ? `${attentionBins.length} ${attentionBins.length === 1 ? 'bin needs' : 'bins need'} attention`
+                    : waitingForData
+                      ? 'No problems found'
+                      : 'All bins are OK'}
+                </p>
+                <p className="mt-2 text-base text-white/90">
+                  {attentionBins.length
+                    ? attentionBins.map((b) => b.name.replace(/ Waste Bin$/, '')).join(', ')
+                    : waitingForData
+                      ? 'The food bin sensor has not sent any data yet.'
+                      : 'Nothing is full and nothing needs checking.'}
+                </p>
               </div>
+            </div>
 
-              {/* Visual Fill Gauge */}
-              <div className="mt-4">
-                <div className="flex justify-between text-xs text-slate-700 dark:text-slate-300 mb-1 font-bold">
-                  <span>Fill Level:</span>
-                  <span>{comp.fill_level_percent}%</span>
+            <dl className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:col-span-3">
+              <Stat icon={Scale} label="Measured weight" value={measuredWeightText(foodBin)} note={measuredWeightNote(foodBin)} />
+              <Stat
+                icon={Trash2}
+                accent="bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400"
+                label="Food waste today"
+                value={data.total_food_waste_today_kg != null ? `${data.total_food_waste_today_kg} kg` : 'No data'}
+                note={`${data.logged_entries_today ?? 0} entries logged today`}
+              />
+              <Stat
+                icon={Banknote}
+                accent="bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400"
+                label="Estimated cost loss"
+                value={data.total_cost_loss_today || 'No data'}
+                note="From logged food"
+              />
+              <Stat
+                icon={Recycle}
+                accent="bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400"
+                label="Recycling partners"
+                value={recyclingCompanies.length || data.registered_recycling_company_count}
+                note="Plastic and paper"
+              />
+            </dl>
+          </section>
+
+          <section className="space-y-4">
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Your bins</h3>
+              <p className={`text-sm ${muted}`}>Select a bin for details</p>
+            </div>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {data.compartments.map((comp) => {
+                const tState = getBinTelemetryState(comp);
+                const hasFill = comp.fill_level_percent != null && !tState.noEcho;
+                const tone = getTone(comp.status, tState);
+
+                return (
+                  <button
+                    type="button"
+                    key={comp.id}
+                    onClick={() => setSelectedCompartment(comp)}
+                    className={`${card} ${lift} flex flex-col gap-5 p-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="text-base font-semibold text-slate-900 dark:text-white">
+                        {comp.name.replace(/ Waste Bin$/, '')}
+                      </span>
+                      <Pill tone={tone.pill}>{tState.statusText}</Pill>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                      <Ring
+                        percent={hasFill ? comp.fill_level_percent : null}
+                        color={tone.ring}
+                        label={`${comp.name} ${hasFill ? `${comp.fill_level_percent} percent full` : 'has no data'}`}
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <p className={`text-xs ${muted}`}>{comp.id === 'food' ? 'Measured weight' : 'Weight'}</p>
+                        <p className="truncate text-lg font-semibold tabular-nums text-slate-900 dark:text-white">{tState.weightText}</p>
+                        <p className={`flex items-center gap-1.5 text-xs ${muted}`}>
+                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tState.dotClass}`} />
+                          {tState.badge}
+                        </p>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div className={`${card} flex flex-col justify-center gap-8 p-6`}>
+              <div className="flex items-start gap-4">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-white">
+                  <ScanLine className="h-6 w-6" />
+                </span>
+                <div>
+                  <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Scan food waste</h3>
+                  <p className={`mt-1 text-sm ${muted}`}>Take or upload a photo of the bin and see what is in it.</p>
                 </div>
-                <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-3 overflow-hidden">
-                  <div
-                    className={`h-3 rounded-full transition-all duration-500 ${
-                      comp.status === 'Full' ? 'bg-rose-500' : (comp.status === 'Almost Full' ? 'bg-amber-500' : 'bg-emerald-500')
-                    }`}
-                    style={{ width: `${comp.fill_level_percent}%` }}
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <button type="button" onClick={() => setActiveTab('recognition')} className={primaryButton}>
+                  Open food scanner <ArrowRight className="h-4 w-4" />
+                </button>
+                <button type="button" onClick={() => setActiveTab('analytics')} className={secondaryButton}>
+                  See trends
+                </button>
+              </div>
+            </div>
+
+            <div className={`${card} space-y-4 p-6`}>
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Last 7 days</h3>
+                <p className={`text-sm ${muted}`}>Food waste in kg</p>
+              </div>
+              <div className="flex h-44 items-end gap-3">
+                {weekDays.map((d, i) => (
+                  <div key={`${d.day}-${i}`} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
+                    <span className="text-xs font-semibold tabular-nums text-slate-900 dark:text-white">{d.kg}</span>
+                    <div
+                      className={`w-full rounded-t-lg transition-all duration-500 ${i === weekDays.length - 1 ? 'bg-emerald-600' : 'bg-emerald-200 dark:bg-emerald-900'}`}
+                      style={{ height: `${Math.max(d.pct, 3)}%` }}
+                    />
+                    <span className={`text-[11px] ${muted}`}>{d.day}</span>
+                  </div>
+                ))}
+              </div>
+              {weekMax === 0 && <p className={`text-sm ${muted}`}>No food waste logged yet. Use “Log waste” to add an entry.</p>}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'recognition' && <FoodWasteRecognition isDarkMode={isDarkMode} />}
+
+      {activeTab === 'analytics' && (
+        <div className="space-y-6">
+          <SectionTitle title="Waste trends" note="From manually logged entries, with estimated loss in LKR">
+            <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+              {[7, 14, 30].map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => setDaysFilter(days)}
+                  aria-pressed={daysFilter === days}
+                  className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                    daysFilter === days ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white' : muted
+                  }`}
+                >
+                  {days} days
+                </button>
+              ))}
+            </div>
+          </SectionTitle>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <div className={`${card} space-y-4 p-5 lg:col-span-7`}>
+              <SectionTitle title="Food waste (kg)" note={`Last ${daysFilter} days · Logged entries`} />
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.daily_trend} margin={{ left: -20 }}>
+                    <CartesianGrid vertical={false} stroke={gridColor} />
+                    <XAxis dataKey="day" stroke={axisColor} fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke={axisColor} fontSize={11} tickLine={false} axisLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: gridColor }} />
+                    <Bar dataKey="total_food_waste_kg" fill="#10b981" name="Food Waste (kg)" radius={[3, 3, 0, 0]} maxBarSize={32} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className={`${card} space-y-4 p-5 lg:col-span-5`}>
+              <SectionTitle title="Estimated cost loss (LKR)" note="Placeholder unit prices (LKR/kg)" />
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={data.daily_trend} margin={{ left: -8 }}>
+                    <CartesianGrid vertical={false} stroke={gridColor} />
+                    <XAxis dataKey="day" stroke={axisColor} fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke={axisColor} fontSize={11} tickLine={false} axisLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Line type="monotone" dataKey="cost_loss_rs" stroke="#059669" strokeWidth={2} dot={false} name="Cost Loss (LKR)" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className={`${card} p-5 lg:col-span-7`}>
+              <SectionTitle title="Breakdown by category" note={`Food waste logged in the last ${daysFilter} days`} />
+              {data.waste_composition.length === 0 && (
+                <p className={`mt-3 text-sm ${muted}`}>No food waste logged in this period. Use “Log waste” to add an entry.</p>
+              )}
+              <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+                {data.waste_composition.map((item, idx) => (
+                  <li key={idx} className="space-y-2 py-3">
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="text-slate-800 dark:text-slate-200">{item.category}</span>
+                      <span className="tabular-nums text-slate-900 dark:text-white">{item.weight_kg} kg · {item.percentage}%</span>
+                    </div>
+                    <FillBar percent={item.percentage} tone="bg-emerald-500" />
+                    <div className={`flex justify-between gap-3 text-xs ${muted}`}>
+                      <span>{item.source}</span>
+                      <span>LKR {item.cost_rs.toLocaleString()} (est.)</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className={`${card} p-5 lg:col-span-5`}>
+              <SectionTitle title="Ideas to reduce waste" note="General examples, not based on your entries" />
+              <ol className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+                {data.waste_reduction_recommendations.map((rec, i) => (
+                  <li key={i} className="flex gap-3 py-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                    <span className={`tabular-nums ${muted}`}>{i + 1}</span>
+                    <span>{rec}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'recycling' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {data.compartments.filter((c) => c.id === 'plastic' || c.id === 'paper').map((bin) => (
+              <div key={bin.id} className={`${card} space-y-4 p-5`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h4 className={heading}>{bin.name}</h4>
+                    <p className={`mt-0.5 text-xs ${muted}`}>{bin.waste_type} · {bin.capacity_kg} kg capacity</p>
+                  </div>
+                  <Pill tone={getTone(bin.status).pill}>{bin.status}</Pill>
+                </div>
+                <FillBar percent={bin.fill_level_percent} tone={getTone(bin.status).bar} />
+                <div className="space-y-2 text-xs">
+                  <Row label="Fill level" value={`${bin.fill_level_percent}%`} />
+                  <Row label="Current weight" value={`${bin.current_weight_kg} kg`} />
+                  <Row label="Alert threshold" value={`${data.full_bin_threshold_percent}%`} />
+                  <Row
+                    label="Connection"
+                    value={bin.status !== 'Not connected' ? 'Demo data' : 'Not connected'}
                   />
                 </div>
+                <button type="button" onClick={() => setSelectedCompartment(bin)} className={linkButton}>
+                  View details <ArrowRight className="h-3.5 w-3.5" />
+                </button>
               </div>
+            ))}
+          </div>
 
-              <div className="mt-4 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
-                <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Measured Weight:</span>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {comp.current_weight_kg} kg{comp.id === 'food' ? ` / ${comp.capacity_kg} kg` : ''}
-                  </span>
-                </div>
-                {comp.id === 'food' && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">Est. Cost Loss:</span>
-                    <span className="font-bold text-amber-700 dark:text-amber-400">{comp.cost_loss_today}</span>
-                  </div>
-                )}
-              </div>
+          <p className={`flex items-start gap-2 text-xs ${muted}`}>
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            Quotation emails are paused in this prototype. Alerts are only logged.
+          </p>
+
+          <div className={`${card} overflow-hidden`}>
+            <div className="p-5">
+              <SectionTitle title={`Recycling partners (${recyclingCompanies.length})`} note="Plastic and paper collection services" />
             </div>
-
-            {comp.id === 'food' && (
-              <>
-                <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Frequent Food Items Discarded:</span>
-                  <ul className="text-xs text-slate-700 dark:text-slate-300 list-disc list-inside mt-1 space-y-0.5 font-medium">
-                    {comp.frequent_items.slice(0, 2).map((item, idx) => (
-                      <li key={idx} className="truncate">{item}</li>
+            {recyclingCompanies.length === 0 ? (
+              <p className={`border-t border-slate-200 p-8 text-center text-sm dark:border-slate-800 ${muted}`}>
+                No partners yet. Use “Add partner” above to register one.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className={`border-y border-slate-200 text-xs dark:border-slate-800 ${muted}`}>
+                      {['Company', 'Accepts', 'Email', 'Contact', 'Source'].map((h) => (
+                        <th key={h} className="px-5 py-2.5 font-medium">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-600 dark:divide-slate-800 dark:text-slate-300">
+                    {recyclingCompanies.map((c, i) => (
+                      <tr key={c.id || i}>
+                        <td className="px-5 py-3 font-medium text-slate-900 dark:text-white">{c.name}</td>
+                        <td className="px-5 py-3">{c.accepted_waste_types}</td>
+                        <td className="px-5 py-3">{c.email}</td>
+                        <td className="px-5 py-3">{c.contact_number || 'N/A'}</td>
+                        <td className="px-5 py-3 capitalize">{c.source || 'Registered'}</td>
+                      </tr>
                     ))}
-                  </ul>
-                </div>
-                <div className="mt-3 text-[11px] font-semibold text-rose-400 flex items-center gap-1">
-                  View food-waste details <ArrowRight className="h-3.5 w-3.5" />
-                </div>
-              </>
+                  </tbody>
+                </table>
+              </div>
             )}
-          </button>
-        ))}
-      </div>
+          </div>
+        </div>
+      )}
 
+      {/* Modal Dialogs */}
+      <div>
       <WasteBinDetailsModal
-        bin={selectedCompartment}
+        bin={selectedCompartment ? (data?.compartments?.find(c => c.id === selectedCompartment.id) || selectedCompartment) : null}
         onClose={() => setSelectedCompartment(null)}
       />
 
       <WasteRegistrationModal
         isOpen={isRegistrationOpen}
         onClose={() => setIsRegistrationOpen(false)}
+        onSaved={() => fetchWasteData(daysFilter, true)}
       />
 
       <RecyclingCompanyModal
         isOpen={isCompanyRegistrationOpen}
         onClose={() => setIsCompanyRegistrationOpen(false)}
-        onRegistered={() => setData((current) => ({
-          ...current,
-          registered_recycling_company_count: current.registered_recycling_company_count + 1,
-        }))}
+        onRegistered={() => {
+          fetchWasteData(daysFilter);
+          fetchRecyclingCompanies();
+        }}
       />
-
-      {/* Food Waste Category Breakdown & Daily Financial Loss Trend */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Waste Composition Breakdown */}
-        <div className="lg:col-span-6 glass-panel p-6 rounded-2xl space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Food Waste Category Breakdown</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Identified through AI Computer Vision classifier</p>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            {data.waste_composition.map((item, idx) => (
-              <div key={idx} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 shadow-sm">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-900 dark:text-white">{item.category}</span>
-                  <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{item.weight_kg} kg ({item.percentage}%)</span>
-                </div>
-                <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-2 mt-2 overflow-hidden">
-                  <div
-                    className="h-2 rounded-full"
-                    style={{ width: `${item.percentage}%`, backgroundColor: item.color }}
-                  />
-                </div>
-                <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5 font-medium">
-                  <span>Direct Loss: <strong className="text-amber-700 dark:text-amber-400 font-bold">LKR {item.cost_rs.toLocaleString()}</strong></span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 7-Day Waste Trend Chart */}
-        <div className="lg:col-span-6 glass-panel p-6 rounded-2xl flex flex-col justify-between space-y-4">
-          <div>
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Daily Food Waste & Cost Loss Trend</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">7-day Food Waste Bin load-cell measurements</p>
-              </div>
-            </div>
-
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.daily_trend}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={isDarkMode ? "#1e293b" : "#e2e8f0"} />
-                  <XAxis dataKey="day" stroke={isDarkMode ? "#64748b" : "#475569"} fontSize={11} />
-                  <YAxis stroke={isDarkMode ? "#64748b" : "#475569"} fontSize={11} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
-                      borderColor: isDarkMode ? '#334155' : '#cbd5e1',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                      color: isDarkMode ? '#f8fafc' : '#0f172a',
-                      boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
-                    }}
-                  />
-                  <Bar dataKey="total_food_waste_kg" fill="#f43f5e" name="Food Waste (kg)" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Waste Reduction Recommendations */}
-          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 dark:bg-rose-500/10 dark:border-rose-500/30 shadow-sm">
-            <span className="text-xs font-black text-rose-800 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5 mb-2">
-              <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" /> AI Waste Reduction Interventions:
-            </span>
-            <ul className="space-y-1.5 text-xs text-rose-950 dark:text-slate-200 font-medium">
-              {data.waste_reduction_recommendations.map((r, i) => (
-                <li key={i} className="flex items-start gap-1.5">
-                  <ArrowRight className="h-4 w-4 text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5" />
-                  <span>{r}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
       </div>
 
     </div>

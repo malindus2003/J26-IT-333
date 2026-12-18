@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { 
   ShoppingBag, 
   Plus, 
@@ -35,8 +35,14 @@ import {
   Download,
   BarChart3,
   ArrowUpRight,
-  TrendingDown
+  TrendingDown,
+  Phone,
+  Trash2
 } from 'lucide-react';
+import axios from 'axios';
+import AddMenuItemModal from './AddMenuItemModal';
+import AddReservationModal from './AddReservationModal';
+import { MAIN_MENU_CATEGORIES, mapToMainMenuCategory } from '../data/menuCategories';
 const DEFAULT_MENU = [
   {
     id: "menu-01",
@@ -291,6 +297,42 @@ const DEFAULT_TABLES = [
   { table_no: "Table 12", capacity: 6, status: "available", current_order_id: null, occupied_since: null }
 ];
 
+const DEFAULT_RESERVATIONS = [
+  {
+    id: "res-01",
+    customer_name: "Thomas Schmidt (German Tourist Group)",
+    phone: "+49 170 555 1234",
+    date: new Date().toISOString().split('T')[0],
+    shift: "Dinner Service (7:00 PM)",
+    table_number: "Ocean Deck Tables 01-03",
+    pax: 14,
+    notes: "Pre-ordered seafood marinara pizzas and fruit platters",
+    status: "Confirmed"
+  },
+  {
+    id: "res-02",
+    customer_name: "Dilshan Wickramasinghe",
+    phone: "+94 71 888 9911",
+    date: new Date().toISOString().split('T')[0],
+    shift: "Dinner Service (7:00 PM)",
+    table_number: "VIP Lounge Area",
+    pax: 8,
+    notes: "Corporate dinner party arriving from Colombo via Southern Expressway",
+    status: "Confirmed"
+  },
+  {
+    id: "res-03",
+    customer_name: "Elena Rostova",
+    phone: "+94 76 333 4422",
+    date: new Date().toISOString().split('T')[0],
+    shift: "Dinner Service (7:00 PM)",
+    table_number: "Table 09",
+    pax: 4,
+    notes: "Celebrating anniversary, window table requested",
+    status: "Confirmed"
+  }
+];
+
 const DEFAULT_ORDERS = [
   {
     id: "ORD-1081",
@@ -446,9 +488,18 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
   const [tables, setTables] = useState(DEFAULT_TABLES);
   const [stats, setStats] = useState(DEFAULT_STATS);
   const [loading, setLoading] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedCategory, setSelectedCategory] = useState("All");
   const [showNewOrderModal, setShowNewOrderModal] = useState(false);
-  
+  const [showAddMenuItemModal, setShowAddMenuItemModal] = useState(false);
+  // Search & Pagination States for POS Menu Catalog
+  const [dishSearch, setDishSearch] = useState("");
+  const [currentDishPage, setCurrentDishPage] = useState(1);
+  const dishesPerPage = 6;
+  const [showAddReservationModal, setShowAddReservationModal] = useState(false);
+  const [reservations, setReservations] = useState(DEFAULT_RESERVATIONS);
+  const [reservationSearch, setReservationSearch] = useState("");
+  const [reservationStatusFilter, setReservationStatusFilter] = useState("all");
+  const [reservationDateFilter, setReservationDateFilter] = useState("");
   // Single-Page Sub-View State (when in Admin mode): 'pos_menu' | 'tables_map' | 'kds' | 'orders_ledger'
   const [adminActiveTab, setAdminActiveTab] = useState(
     viewMode !== 'all' ? viewMode : (isCashier ? 'pos_menu' : isStaff ? 'kds' : 'pos_menu')
@@ -502,6 +553,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
 
   // New Order State
   const [selectedDish, setSelectedDish] = useState(null);
+  const [selectedPortionSize, setSelectedPortionSize] = useState('Medium');
   const [additionalItems, setAdditionalItems] = useState([]);
   const [showAddItemSelector, setShowAddItemSelector] = useState(false);
   const [tableNumber, setTableNumber] = useState("Table 01");
@@ -518,12 +570,13 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
   const fetchOrderData = async () => {
     try {
       setLoading(true);
-      const [menuRes, ordersRes, statsRes, tablesRes, dailySalesRes] = await Promise.all([
+      const [menuRes, ordersRes, statsRes, tablesRes, dailySalesRes, reservationsRes] = await Promise.all([
         axios.get("http://localhost:8000/api/orders/menu"),
         axios.get("http://localhost:8000/api/orders"),
         axios.get("http://localhost:8000/api/orders/stats"),
         axios.get("http://localhost:8000/api/orders/tables"),
-        axios.get(`http://localhost:8000/api/orders/daily-sales?days=${selectedDaysRange}`).catch(() => ({ data: null }))
+        axios.get(`http://localhost:8000/api/orders/daily-sales?days=${selectedDaysRange}`).catch(() => ({ data: null })),
+        axios.get("http://localhost:8000/api/orders/reservations").catch(() => ({ data: null }))
       ]);
       if (menuRes.data?.menu?.length > 0) setMenu(menuRes.data.menu);
       if (ordersRes.data?.orders?.length > 0) setOrders(ordersRes.data.orders);
@@ -532,6 +585,9 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
       if (dailySalesRes.data) {
         setDailySalesData(dailySalesRes.data);
       }
+      if (reservationsRes.data?.reservations?.length > 0) {
+        setReservations(reservationsRes.data.reservations);
+      }
     } catch (err) {
       console.warn("Backend server not reachable on localhost:8000, using comprehensive built-in offline data:", err);
       setMenu(prev => (prev && prev.length > 0 ? prev : DEFAULT_MENU));
@@ -539,8 +595,49 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
       setTables(prev => (prev && prev.length > 0 ? prev : DEFAULT_TABLES));
       setStats(prev => prev || DEFAULT_STATS);
       setDailySalesData(prev => prev || DEFAULT_DAILY_SALES);
+      setReservations(prev => (prev && prev.length > 0 ? prev : DEFAULT_RESERVATIONS));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchReservations = async () => {
+    try {
+      const res = await axios.get("http://localhost:8000/api/orders/reservations");
+      if (res.data?.reservations) {
+        setReservations(res.data.reservations);
+      }
+    } catch (err) {
+      console.warn("Could not fetch reservations from backend:", err);
+    }
+  };
+
+  const handleUpdateReservationStatus = async (resId, newStatus) => {
+    try {
+      await axios.patch(`http://localhost:8000/api/orders/reservations/${resId}/status?status=${encodeURIComponent(newStatus)}`);
+      setReservations(prev => prev.map(r => r.id === resId ? { ...r, status: newStatus } : r));
+      setOrderSuccessMessage(`✓ Reservation status updated to "${newStatus}"!`);
+      setTimeout(() => setOrderSuccessMessage(null), 4000);
+    } catch (err) {
+      console.warn("Updating reservation status locally:", err);
+      setReservations(prev => prev.map(r => r.id === resId ? { ...r, status: newStatus } : r));
+      setOrderSuccessMessage(`Reservation status updated to "${newStatus}"!`);
+      setTimeout(() => setOrderSuccessMessage(null), 4000);
+    }
+  };
+
+  const handleDeleteReservation = async (resId) => {
+    if (!window.confirm("Are you sure you want to delete this table reservation?")) return;
+    try {
+      await axios.delete(`http://localhost:8000/api/orders/reservations/${resId}`);
+      setReservations(prev => prev.filter(r => r.id !== resId));
+      setOrderSuccessMessage("✓ Reservation deleted successfully.");
+      setTimeout(() => setOrderSuccessMessage(null), 4000);
+    } catch (err) {
+      console.warn("Deleting reservation locally:", err);
+      setReservations(prev => prev.filter(r => r.id !== resId));
+      setOrderSuccessMessage("Reservation deleted.");
+      setTimeout(() => setOrderSuccessMessage(null), 4000);
     }
   };
 
@@ -551,8 +648,18 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
     try {
       setSubmittingOrder(true);
       
+      const activePortion = (selectedDish.has_portions && selectedDish.portions?.length > 0)
+        ? (selectedDish.portions.find(p => p.size === selectedPortionSize) || selectedDish.portions[0])
+        : null;
+      const effectiveUnitPrice = activePortion ? activePortion.price_lkr : selectedDish.price_lkr;
+      const effectiveBOM = (activePortion?.recipe_bom?.length) ? activePortion.recipe_bom : (selectedDish.recipe_bom || []);
+
       const allItemsPayload = [
-        { menu_id: selectedDish.id, quantity: Number(portionCount) },
+        { 
+          menu_id: selectedDish.id, 
+          quantity: Number(portionCount),
+          portion_size: activePortion ? activePortion.size : null
+        },
         ...additionalItems.map(it => ({ menu_id: it.menu_id, quantity: Number(it.quantity) }))
       ];
 
@@ -578,12 +685,13 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
             const mItem = menu.find(m => m.id === it.menu_id) || selectedDish;
             return {
               menu_id: it.menu_id,
-              name: mItem?.name || "Dish",
+              name: mItem?.name ? `${mItem.name}${it.portion_size ? ` (${it.portion_size})` : ''}` : "Dish",
+              portion_size: it.portion_size || "",
               quantity: it.quantity,
-              unit_price: mItem?.price_lkr || 1200
+              unit_price: effectiveUnitPrice
             };
           }),
-          total_amount_lkr: (selectedDish.price_lkr * Number(portionCount)),
+          total_amount_lkr: (effectiveUnitPrice * Number(portionCount)),
           status: "in_prep",
           table_status: "occupied",
           station_id: selectedDish.station_id || "station-1",
@@ -591,7 +699,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
           created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
           elapsed_mins: 0,
           target_prep_mins: selectedDish.prep_time_mins || 10,
-          ingredients_deducted: selectedDish.recipe_bom.map(b => ({
+          ingredients_deducted: effectiveBOM.map(b => ({
             item: b.ingredient_name,
             amount_kg: (b.required_kg * Number(portionCount)).toFixed(2),
             batch: "BAT-2026-FIFO (Low RSL)"
@@ -606,7 +714,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
           ...prev,
           active_kitchen_tickets: prev.active_kitchen_tickets + 1,
           in_prep_count: prev.in_prep_count + 1,
-          total_revenue_lkr: prev.total_revenue_lkr + (selectedDish.price_lkr * Number(portionCount))
+          total_revenue_lkr: prev.total_revenue_lkr + (effectiveUnitPrice * Number(portionCount))
         } : prev);
         setOrderSuccessMessage(`Order #${newOrderNum} placed for ${payload.table_no}! Smart FIFO ingredients deducted.`);
       }
@@ -652,9 +760,9 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
     }
   };
 
-  const filteredMenu = selectedCategory === "all"
+  const filteredMenu = selectedCategory === "All"
     ? menu
-    : menu.filter(m => m.category.toLowerCase().includes(selectedCategory.toLowerCase()));
+    : menu.filter(m => mapToMainMenuCategory(m.category, m.name) === selectedCategory);
 
   const pendingOrders = orders.filter(o => o.status === 'pending');
   const inPrepOrders = orders.filter(o => o.status === 'in_prep');
@@ -692,6 +800,24 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
         return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700">✓ Served & Paid</span>;
     }
   };
+
+  const filteredReservations = (reservations || []).filter(res => {
+    const q = (reservationSearch || "").toLowerCase();
+    const matchesSearch = !q || 
+      (res.customer_name && res.customer_name.toLowerCase().includes(q)) ||
+      (res.phone && res.phone.toLowerCase().includes(q)) ||
+      (res.table_number && res.table_number.toLowerCase().includes(q)) ||
+      (res.notes && res.notes.toLowerCase().includes(q));
+      
+    const matchesStatus = reservationStatusFilter === 'all' || 
+      (res.status && res.status.toLowerCase() === reservationStatusFilter.toLowerCase());
+    const matchesDate = !reservationDateFilter || res.date === reservationDateFilter;
+
+    return matchesSearch && matchesStatus && matchesDate;
+  });
+
+  const totalReservedPax = (reservations || []).reduce((sum, r) => sum + (Number(r.pax) || 0), 0);
+  const confirmedReservationsCount = (reservations || []).filter(r => (r.status || '').toLowerCase() === 'confirmed').length;
 
   // Determine current active single-page view
   const currentView = viewMode !== 'all' ? viewMode : adminActiveTab;
@@ -855,11 +981,24 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
                 {orders.length}
               </span>
             </button>
+
+            <button
+              onClick={() => setAdminActiveTab('reservations')}
+              className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                adminActiveTab === 'reservations'
+                  ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
+                  : 'bg-[#f0f5f2] dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span>Reservations</span>
+              <span className="ml-1 px-1.5 py-0.5 rounded-full text-[9px] bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-black">
+                {reservations.length}
+              </span>
+            </button>
           </div>
 
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold pr-2 hidden lg:inline">
-            1 Single-Purpose Screen per View
-          </span>
+         
         </div>
       )}
 
@@ -879,21 +1018,38 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
               </p>
             </div>
 
-            {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-              {["all", "main", "seafood", "salad", "dessert", "beverage"].map(cat => (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1.5 sm:px-3.5 rounded-xl text-xs font-bold capitalize transition-all whitespace-nowrap ${
-                    selectedCategory === cat
-                      ? 'bg-emerald-700 text-white shadow-sm'
-                      : 'bg-[#f0f5f2] dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-700 border border-[#d1ded5] dark:border-slate-700'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
+            {/* Category Filter Pills & Add New Item Button */}
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                {["All", ...MAIN_MENU_CATEGORIES].map(cat => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      setCurrentDishPage(1);
+                    }}
+                    className={`px-3 py-1.5 sm:px-3.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                      selectedCategory === cat
+                        ? 'bg-emerald-700 text-white shadow-sm'
+                        : 'bg-[#f0f5f2] dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-700 border border-[#d1ded5] dark:border-slate-700'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {/* Add New Item Button */}
+              <button
+                type="button"
+                onClick={() => setShowAddMenuItemModal(true)}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 sm:py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black rounded-xl shadow-sm hover:shadow-md transition-all active:scale-95 flex-shrink-0"
+                title="Add New Dish to POS Menu & Database"
+              >
+                <Plus className="h-4 w-4 stroke-[3]" />
+                <span>Add New Item</span>
+              </button>
             </div>
           </div>
 
@@ -953,6 +1109,8 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
                   <button
                     onClick={() => {
                       setSelectedDish(dish);
+                      setSelectedPortionSize(dish.has_portions && dish.portions?.[0]?.size ? (dish.portions.find(p => p.size === 'Medium')?.size || dish.portions[0].size) : 'Medium');
+                      setPortionCount(1);
                       setShowNewOrderModal(true);
                     }}
                     className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all hover:scale-102 cursor-pointer"
@@ -1064,7 +1222,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
             <div>
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                 <ChefHat className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                Kitchen Display System (KDS) Live Tickets
+                Kitchen Display System Live Tickets
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                 {isStaff 
@@ -1612,6 +1770,276 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
       )}
 
       {/* ========================================================================= */}
+      {/* SINGLE PAGE VIEW 5: TABLE RESERVATION MANAGEMENT & DEMAND CALIBRATION     */}
+      {/* ========================================================================= */}
+      {currentView === 'reservations' && (
+        <div className="space-y-5 animate-fade-in">
+          {/* Top Header Card */}
+          <div className="glass-panel p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#d1ded5] dark:border-slate-800 shadow-sm space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 flex items-center gap-1.5 shadow-sm">
+                    <Calendar className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" /> Dining Table Reservations
+                  </span>
+                  <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-bold">
+                    • Live Firebase RTDB & AI Demand Calibration
+                  </span>
+                </div>
+                <h2 className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight mt-1.5">
+                  Guest Table Bookings & Seat Allocation
+                </h2>
+                <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 mt-1 font-medium max-w-2xl leading-relaxed">
+                  Record advance bookings, assign dining tables, and allocate guest party sizes. Confirmed bookings immediately synchronize with the AI Demand Forecasting engine to increase kitchen prep batch recommendations.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={fetchReservations}
+                  className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors border border-slate-300 dark:border-slate-700"
+                  title="Sync Live with Firebase Realtime Database"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span>Sync Live</span>
+                </button>
+
+                <button
+                  onClick={() => setShowAddReservationModal(true)}
+                  className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-700/20 transition-all hover:scale-105"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span> Add Reservation</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Metrics Ribbon */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 pt-3 border-t border-[#e1eae4] dark:border-slate-800">
+              <div className="p-3 sm:p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700">
+                <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Total Bookings</span>
+                <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">{reservations.length}</div>
+                <span className="text-[9px] sm:text-[10px] text-emerald-700 dark:text-emerald-400 font-bold block truncate">
+                  {confirmedReservationsCount} Confirmed active
+                </span>
+              </div>
+
+              <div className="p-3 sm:p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700">
+                <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Reserved Guests (Pax)</span>
+                <div className="text-xl sm:text-2xl font-black text-emerald-800 dark:text-emerald-400 mt-0.5">{totalReservedPax} <span className="text-xs font-medium text-slate-500">Pax</span></div>
+              
+              </div>
+
+            
+
+  
+            </div>
+          </div>
+
+          {/* Search, Filter & List Section */}
+          <div className="glass-panel p-4 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#d1ded5] dark:border-slate-800 shadow-sm space-y-4">
+            {/* Filter Bar */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search guest name, phone, table number, notes..."
+                  value={reservationSearch}
+                  onChange={(e) => setReservationSearch(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={reservationDateFilter}
+                  onChange={(e) => setReservationDateFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+
+                <select
+                  value={reservationStatusFilter}
+                  onChange={(e) => setReservationStatusFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="Confirmed">Confirmed</option>
+                  <option value="Seated">Seated</option>
+                  <option value="Completed">Completed</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+
+                {(reservationSearch || reservationDateFilter || reservationStatusFilter !== 'all') && (
+                  <button
+                    onClick={() => {
+                      setReservationSearch("");
+                      setReservationDateFilter("");
+                      setReservationStatusFilter("all");
+                    }}
+                    className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold transition-colors"
+                    title="Clear filters"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Reservations Table / Cards */}
+            {filteredReservations.length === 0 ? (
+              <div className="text-center py-12 px-4 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl space-y-3">
+                <Calendar className="h-10 w-10 text-slate-300 dark:text-slate-600 mx-auto" />
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">No Reservations Found</h4>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  {reservationSearch || reservationDateFilter || reservationStatusFilter !== 'all'
+                    ? "Try adjusting your search criteria or clearing filters."
+                    : "No table reservations recorded yet. Click '+ Add Reservation' to add your first guest booking."}
+                </p>
+                <button
+                  onClick={() => setShowAddReservationModal(true)}
+                  className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <Plus className="h-4 w-4" /> Add Reservation
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#f8faf9] dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-800">
+                      <th className="py-3 px-4">Date & Shift</th>
+                      <th className="py-3 px-4">Customer Details</th>
+                      <th className="py-3 px-4">Table & Party</th>
+                      <th className="py-3 px-4">Notes / Requests</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
+                    {filteredReservations.map((res) => {
+                      const isToday = res.date === new Date().toISOString().split('T')[0];
+                      return (
+                        <tr key={res.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+                              <Calendar className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                              <span>{res.date}</span>
+                              {isToday && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-black uppercase rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300">
+                                  Today
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium block mt-0.5">
+                              {res.shift || "Dinner Service"}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4">
+                            <div className="font-bold text-slate-900 dark:text-white">{res.customer_name}</div>
+                            {res.phone && (
+                              <a
+                                href={`tel:${res.phone}`}
+                                className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400 hover:underline mt-0.5 font-mono"
+                              >
+                                <Phone className="h-3 w-3" />
+                                {res.phone}
+                              </a>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                              <Armchair className="h-3.5 w-3.5 text-slate-500" />
+                              <span>{res.table_number || "Table Assigned upon arrival"}</span>
+                            </div>
+                            <div className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 dark:text-slate-300 mt-0.5">
+                              <Users className="h-3 w-3 text-emerald-700" />
+                              <span>{res.pax || 2} Guests</span>
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-4 max-w-xs">
+                            {res.notes ? (
+                              <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed italic">
+                                "{res.notes}"
+                              </p>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">No special notes</span>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black uppercase tracking-wide ${
+                                res.status === 'Confirmed'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700'
+                                  : res.status === 'Seated'
+                                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
+                                  : res.status === 'Completed'
+                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700'
+                                  : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-700'
+                              }`}
+                            >
+                              {res.status || 'Confirmed'}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {res.status !== 'Seated' && res.status !== 'Completed' && (
+                                <button
+                                  onClick={() => handleUpdateReservationStatus(res.id, 'Seated')}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold shadow-sm transition-all"
+                                  title="Mark guests as seated"
+                                >
+                                  Seat
+                                </button>
+                              )}
+
+                              {res.status !== 'Completed' && (
+                                <button
+                                  onClick={() => handleUpdateReservationStatus(res.id, 'Completed')}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold shadow-sm transition-all"
+                                  title="Mark reservation completed"
+                                >
+                                  Done
+                                </button>
+                              )}
+
+                              {res.status !== 'Cancelled' && res.status !== 'Completed' && (
+                                <button
+                                  onClick={() => handleUpdateReservationStatus(res.id, 'Cancelled')}
+                                  className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 text-[10px] font-bold transition-all"
+                                  title="Cancel reservation"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+
+                              <button
+                                onClick={() => handleDeleteReservation(res.id)}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                                title="Delete reservation"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* PROFESSIONAL CUSTOMER BILLING & PRINTABLE INVOICE MODAL                   */}
       {/* ========================================================================= */}
       {selectedReceiptOrder && (
@@ -1825,124 +2253,165 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
             </div>
 
             <form onSubmit={handleCreateOrder} className="space-y-4 text-xs">
-              
-              {/* Selected Dish Card Summary */}
-              <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800 border border-[#d1ded5] dark:border-slate-700 flex items-center gap-3">
-                <img
-                  src={selectedDish.image_url}
-                  alt={selectedDish.name}
-                  onError={(e) => {
-                    e.currentTarget.onerror = null;
-                    e.currentTarget.src = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100%" height="100%" fill="%23059669" fill-opacity="0.12"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" font-size="28">🍽️</text></svg>`;
-                  }}
-                  className="h-14 w-14 rounded-lg object-cover flex-shrink-0"
-                />
-                <div>
-                  <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">{selectedDish.name}</h4>
-                  <span className="text-xs font-bold text-emerald-800 dark:text-emerald-400 font-mono">
-                    Rs. {selectedDish.price_lkr} • {selectedDish.station_name}
-                  </span>
-                </div>
-              </div>
+              {(() => {
+                const activePortion = (selectedDish.has_portions && selectedDish.portions?.length > 0)
+                  ? (selectedDish.portions.find(p => p.size === selectedPortionSize) || selectedDish.portions[0])
+                  : null;
+                const effectiveUnitPrice = activePortion ? activePortion.price_lkr : selectedDish.price_lkr;
+                const effectiveBOM = (activePortion?.recipe_bom?.length) ? activePortion.recipe_bom : (selectedDish.recipe_bom || []);
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-800 dark:text-slate-200 font-bold block mb-1">Order Channel</label>
-                  <select
-                    value={orderType}
-                    onChange={(e) => setOrderType(e.target.value)}
-                    className="w-full bg-[#f8faf9] dark:bg-slate-800 border border-[#c6d7cd] dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-bold focus:outline-none focus:border-emerald-600"
-                  >
-                    <option value="Dine-In">Dine-In (Select Table Below)</option>
-                    <option value="Takeout">Takeaway / Takeout</option>
-                    <option value="Delivery">Delivery Platform</option>
-                  </select>
-                </div>
+                return (
+                  <>
+                    {/* Selected Dish Card Summary */}
+                    <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800 border border-[#d1ded5] dark:border-slate-700 flex items-center gap-3">
+                      <img
+                        src={selectedDish.image_url}
+                        alt={selectedDish.name}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100%" height="100%" fill="%23059669" fill-opacity="0.12"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" font-size="28">🍽️</text></svg>`;
+                        }}
+                        className="h-14 w-14 rounded-lg object-cover flex-shrink-0"
+                      />
+                      <div>
+                        <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">{selectedDish.name}</h4>
+                        <span className="text-xs font-bold text-emerald-800 dark:text-emerald-400 font-mono">
+                          Rs. {effectiveUnitPrice} {activePortion ? `(${activePortion.size} Portion)` : ''} • {selectedDish.station_name}
+                        </span>
+                      </div>
+                    </div>
 
-                <div>
-                  <label className="text-slate-800 dark:text-slate-200 font-bold block mb-1">Selected Table</label>
-                  <select
-                    disabled={orderType !== 'Dine-In'}
-                    value={tableNumber}
-                    onChange={(e) => setTableNumber(e.target.value)}
-                    className="w-full bg-[#f8faf9] dark:bg-slate-800 border border-[#c6d7cd] dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-bold focus:outline-none focus:border-emerald-600 disabled:opacity-50"
-                  >
-                    {tables.map(t => (
-                      <option key={t.table_no} value={t.table_no}>
-                        {t.table_no} ({t.status === 'available' ? '✓ Free' : 'Occupied'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                    {/* Portion Tier Selector if Dish has Portions */}
+                    {selectedDish.has_portions && selectedDish.portions?.length > 0 && (
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                        <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
+                          Choose Portion Size (Portion Tier):
+                        </span>
+                        <div className="grid grid-cols-3 gap-2">
+                          {selectedDish.portions.map((p) => (
+                            <button
+                              key={p.size}
+                              type="button"
+                              onClick={() => setSelectedPortionSize(p.size)}
+                              className={`py-2 px-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                                selectedPortionSize === p.size
+                                  ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-[#d1ded5] dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              <div className="font-extrabold text-xs">{p.size}</div>
+                              <div className={`text-[11px] font-mono mt-0.5 font-bold ${selectedPortionSize === p.size ? 'text-emerald-100' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                                Rs. {p.price_lkr}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
-              {/* Free Tables Quick Chips */}
-              {orderType === 'Dine-In' && availableTables.length > 0 && (
-                <div>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Quick Select Available Free Tables:</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {availableTables.map(tbl => (
-                      <button
-                        key={tbl.table_no}
-                        type="button"
-                        onClick={() => setTableNumber(tbl.table_no)}
-                        className={`px-2.5 py-1 rounded-lg font-bold text-xs border transition-all ${
-                          tableNumber === tbl.table_no
-                            ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
-                            : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
-                        }`}
-                      >
-                        {tbl.table_no}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-slate-800 dark:text-slate-200 font-bold block mb-1">Order Channel</label>
+                        <select
+                          value={orderType}
+                          onChange={(e) => setOrderType(e.target.value)}
+                          className="w-full bg-[#f8faf9] dark:bg-slate-800 border border-[#c6d7cd] dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-bold focus:outline-none focus:border-emerald-600"
+                        >
+                          <option value="Dine-In">Dine-In (Select Table Below)</option>
+                          <option value="Takeout">Takeaway / Takeout</option>
+                          <option value="Delivery">Delivery Platform</option>
+                        </select>
+                      </div>
 
-              <div>
-                <div className="flex justify-between font-bold mb-1">
-                  <span className="text-slate-800 dark:text-slate-200">Portion Quantity:</span>
-                  <span className="text-emerald-800 dark:text-emerald-400 text-sm">{portionCount} portions (Total: Rs. {selectedDish.price_lkr * portionCount})</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {[1, 2, 3, 4, 5].map(n => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setPortionCount(n)}
-                      className={`flex-1 py-1.5 rounded-lg font-bold border transition-all ${
-                        portionCount === n
-                          ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
-                          : 'bg-[#f8faf9] dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-[#d1ded5] dark:border-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                      <div>
+                        <label className="text-slate-800 dark:text-slate-200 font-bold block mb-1">Selected Table</label>
+                        <select
+                          disabled={orderType !== 'Dine-In'}
+                          value={tableNumber}
+                          onChange={(e) => setTableNumber(e.target.value)}
+                          className="w-full bg-[#f8faf9] dark:bg-slate-800 border border-[#c6d7cd] dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-bold focus:outline-none focus:border-emerald-600 disabled:opacity-50"
+                        >
+                          {tables.map(t => (
+                            <option key={t.table_no} value={t.table_no}>
+                              {t.table_no} ({t.status === 'available' ? '✓ Free' : 'Occupied'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
 
-              <div>
-                <label className="text-slate-800 dark:text-slate-200 font-bold block mb-1">Kitchen / Chef Notes</label>
-                <textarea
-                  rows="2"
-                  value={customerNote}
-                  onChange={(e) => setCustomerNote(e.target.value)}
-                  placeholder="e.g. Less oil, extra chili on the side, allergies..."
-                  className="w-full bg-[#f8faf9] dark:bg-slate-800 border border-[#c6d7cd] dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-medium focus:outline-none focus:border-emerald-600"
-                />
-              </div>
+                    {/* Free Tables Quick Chips */}
+                    {orderType === 'Dine-In' && availableTables.length > 0 && (
+                      <div>
+                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Quick Select Available Free Tables:</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {availableTables.map(tbl => (
+                            <button
+                              key={tbl.table_no}
+                              type="button"
+                              onClick={() => setTableNumber(tbl.table_no)}
+                              className={`px-2.5 py-1 rounded-lg font-bold text-xs border transition-all ${
+                                tableNumber === tbl.table_no
+                                  ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
+                                  : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                              }`}
+                            >
+                              {tbl.table_no}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
-              {/* Smart FIFO Ingredient Deduction Preview */}
-              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/60 space-y-1">
-                <span className="font-bold text-emerald-950 dark:text-emerald-300 flex items-center gap-1.5 text-[11px]">
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  Smart FIFO Auto-Deduction preview:
-                </span>
-                <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
-                  {selectedDish.recipe_bom.map(b => `${(b.required_kg * portionCount).toFixed(2)}kg ${b.ingredient_name.split('(')[0]}`).join(' + ')} will be automatically deducted from cold storage batches with lowest remaining shelf-life.
-                </p>
-              </div>
+                    <div>
+                      <div className="flex justify-between font-bold mb-1">
+                        <span className="text-slate-800 dark:text-slate-200">Portion Quantity:</span>
+                        <span className="text-emerald-800 dark:text-emerald-400 text-sm">
+                          {portionCount} portions (Total: Rs. {effectiveUnitPrice * portionCount})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {[1, 2, 3, 4, 5].map(n => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => setPortionCount(n)}
+                            className={`flex-1 py-1.5 rounded-lg font-bold border transition-all cursor-pointer ${
+                              portionCount === n
+                                ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
+                                : 'bg-[#f8faf9] dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-[#d1ded5] dark:border-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-slate-800 dark:text-slate-200 font-bold block mb-1">Kitchen / Chef Notes</label>
+                      <textarea
+                        rows="2"
+                        value={customerNote}
+                        onChange={(e) => setCustomerNote(e.target.value)}
+                        placeholder="e.g. Less oil, extra chili on the side, allergies..."
+                        className="w-full bg-[#f8faf9] dark:bg-slate-800 border border-[#c6d7cd] dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-medium focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
+
+                    {/* Smart FIFO Ingredient Deduction Preview */}
+                    <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/60 space-y-1">
+                      <span className="font-bold text-emerald-950 dark:text-emerald-300 flex items-center gap-1.5 text-[11px]">
+                        <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        Smart FIFO Auto-Deduction preview:
+                      </span>
+                      <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
+                        {effectiveBOM.map(b => `${(b.required_kg * portionCount).toFixed(2)}kg ${b.ingredient_name.split('(')[0]}`).join(' + ')} will be automatically deducted from cold storage batches with lowest remaining shelf-life.
+                      </p>
+                    </div>
+                  </>
+                );
+              })()}
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e1eae4] dark:border-slate-800">
                 <button
@@ -1964,6 +2433,28 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
           </div>
         </div>
       )}
+
+      {/* Add New Menu Item Modal */}
+      <AddMenuItemModal
+        isOpen={showAddMenuItemModal}
+        onClose={() => setShowAddMenuItemModal(false)}
+        onItemAdded={(newItem) => {
+          setMenu(prev => [newItem, ...prev.filter(m => m.id !== newItem.id)]);
+          setOrderSuccessMessage(`✓ Dish "${newItem.name}" added to menu & saved to Firebase Realtime Database!`);
+          setTimeout(() => setOrderSuccessMessage(null), 6000);
+        }}
+      />
+
+      {/* Add New Reservation Modal */}
+      <AddReservationModal
+        isOpen={showAddReservationModal}
+        onClose={() => setShowAddReservationModal(false)}
+        onReservationAdded={(newRes) => {
+          setReservations(prev => [newRes, ...prev.filter(r => r.id !== newRes.id)]);
+          setOrderSuccessMessage(`✓ Table Reservation for "${newRes.customer_name}" (${newRes.pax} Guests) saved to Firebase & calibrated in Demand Forecast!`);
+          setTimeout(() => setOrderSuccessMessage(null), 6000);
+        }}
+      />
 
     </div>
   );

@@ -118,12 +118,19 @@ This project delivers a **Unified Closed-Feedback Loop AI & IoT Ecosystem** unit
 # Navigate to backend directory
 cd backend
 
-# Install Python dependencies
-pip install -r requirements.txt
+# Create the project virtual environment (first time only)
+python -m venv .venv
+
+# Install Python dependencies into the project environment
+.venv\Scripts\python -m pip install -r requirements.txt
 
 # Start FastAPI development server
-python run.py
+.venv\Scripts\python run.py
 ```
+
+`run.py` also automatically switches to `backend\.venv` when it is started
+with a global Python interpreter, so `python run.py` is safe after the
+environment has been created.
 - **Backend API**: `http://localhost:8000`
 - **Interactive Swagger Documentation**: `http://localhost:8000/docs`
 - **Alternative ReDoc API Guide**: `http://localhost:8000/redoc`

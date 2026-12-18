@@ -1,0 +1,14 @@
+path: D:/SLIIT/Research/waste-management-publish/backend/ai/datasets/food_waste_pilot_v3
+train: images/train
+val: images/val
+test: images/test
+nc: 7
+names:
+  0: rice
+  1: kottu
+  2: whole_mango
+  3: mango_flesh
+  4: mango_peel
+  5: whole_banana
+  6: banana_peels
+

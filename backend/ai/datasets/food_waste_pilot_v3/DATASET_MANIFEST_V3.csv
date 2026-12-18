@@ -1,0 +1,318 @@
+file,split,source_set,original,label_origin,n_boxes
+kottu_wm_001.jpg,train,pilot_v2,kottu_wm_001.jpg,pilot-v2-approved,1
+kottu_wm_002.jpg,train,pilot_v2,kottu_wm_002.jpg,pilot-v2-approved,1
+kottu_wm_003.jpg,train,pilot_v2,kottu_wm_003.jpg,pilot-v2-approved,1
+kottu_wm_004.jpg,train,pilot_v2,kottu_wm_004.jpg,pilot-v2-approved,1
+kottu_wm_007.jpg,train,pilot_v2,kottu_wm_007.jpg,pilot-v2-approved,1
+kottu_wm_009.jpg,train,pilot_v2,kottu_wm_009.jpg,pilot-v2-approved,1
+kottu_wm_011.jpg,train,pilot_v2,kottu_wm_011.jpg,pilot-v2-approved,1
+kottu_wm_016.jpg,train,pilot_v2,kottu_wm_016.jpg,pilot-v2-approved,1
+kottu_wm_019.jpg,train,pilot_v2,kottu_wm_019.jpg,pilot-v2-approved,1
+mango_flesh_add_001.jpg,train,pilot_v2,mango_flesh_add_001.jpg,pilot-v2-approved,11
+mango_flesh_add_002.jpg,train,pilot_v2,mango_flesh_add_002.jpg,pilot-v2-approved,7
+mango_flesh_add_003.jpg,train,pilot_v2,mango_flesh_add_003.jpg,pilot-v2-approved,1
+mango_flesh_add_004.jpg,train,pilot_v2,mango_flesh_add_004.jpg,pilot-v2-approved,3
+mango_flesh_add_005.jpg,train,pilot_v2,mango_flesh_add_005.jpg,pilot-v2-approved,1
+mango_flesh_add_008.jpg,train,pilot_v2,mango_flesh_add_008.jpg,pilot-v2-approved,4
+mango_flesh_add_011.jpg,train,pilot_v2,mango_flesh_add_011.jpg,pilot-v2-approved,1
+mango_flesh_add_012.jpg,train,pilot_v2,mango_flesh_add_012.jpg,pilot-v2-approved,3
+mango_flesh_add_013.jpg,train,pilot_v2,mango_flesh_add_013.jpg,pilot-v2-approved,2
+mango_flesh_add_017.jpg,train,pilot_v2,mango_flesh_add_017.jpg,pilot-v2-approved,1
+mango_flesh_add_018.jpg,train,pilot_v2,mango_flesh_add_018.jpg,pilot-v2-approved,3
+mango_flesh_add_020.jpg,train,pilot_v2,mango_flesh_add_020.jpg,pilot-v2-approved,1
+mango_flesh_add_023.jpg,train,pilot_v2,mango_flesh_add_023.jpg,pilot-v2-approved,12
+mango_flesh_add_024.jpg,train,pilot_v2,mango_flesh_add_024.jpg,pilot-v2-approved,6
+mango_flesh_add_025.jpg,train,pilot_v2,mango_flesh_add_025.jpg,pilot-v2-approved,2
+mango_peel_add_002.jpg,train,pilot_v2,mango_peel_add_002.jpg,pilot-v2-approved,2
+mango_peel_add_003.jpg,train,pilot_v2,mango_peel_add_003.jpg,pilot-v2-approved,1
+mango_peel_add_004.jpg,train,pilot_v2,mango_peel_add_004.jpg,pilot-v2-approved,1
+mango_peel_add_005.jpg,train,pilot_v2,mango_peel_add_005.jpg,pilot-v2-approved,2
+mango_peel_wm_001.jpg,train,pilot_v2,mango_peel_wm_001.jpg,pilot-v2-approved,1
+mango_peel_wm_002.jpg,train,pilot_v2,mango_peel_wm_002.jpg,pilot-v2-approved,1
+rice_rep_001.jpg,train,pilot_v2,rice_rep_001.jpg,pilot-v2-approved,3
+rice_rep_004.jpg,train,pilot_v2,rice_rep_004.jpg,pilot-v2-approved,3
+rice_rep_005.jpg,train,pilot_v2,rice_rep_005.jpg,pilot-v2-approved,2
+rice_rep_007.jpg,train,pilot_v2,rice_rep_007.jpg,pilot-v2-approved,3
+rice_rep_008.jpg,train,pilot_v2,rice_rep_008.jpg,pilot-v2-approved,3
+rice_rep_009.jpg,train,pilot_v2,rice_rep_009.jpg,pilot-v2-approved,1
+rice_rep_010.jpg,train,pilot_v2,rice_rep_010.jpg,pilot-v2-approved,2
+rice_rep_011.jpg,train,pilot_v2,rice_rep_011.jpg,pilot-v2-approved,2
+rice_rep_012.jpg,train,pilot_v2,rice_rep_012.jpg,pilot-v2-approved,3
+rice_rep_013.jpg,train,pilot_v2,rice_rep_013.jpg,pilot-v2-approved,2
+rice_rep_014.jpg,train,pilot_v2,rice_rep_014.jpg,pilot-v2-approved,3
+rice_rep_016.jpg,train,pilot_v2,rice_rep_016.jpg,pilot-v2-approved,1
+rice_rep_017.jpg,train,pilot_v2,rice_rep_017.jpg,pilot-v2-approved,1
+rice_rep_019.jpg,train,pilot_v2,rice_rep_019.jpg,pilot-v2-approved,7
+rice_rep_021.jpg,train,pilot_v2,rice_rep_021.jpg,pilot-v2-approved,1
+rice_rep_023.jpg,train,pilot_v2,rice_rep_023.jpg,pilot-v2-approved,1
+rice_rep_024.jpg,train,pilot_v2,rice_rep_024.jpg,pilot-v2-approved,1
+rice_rep_025.jpg,train,pilot_v2,rice_rep_025.jpg,pilot-v2-approved,1
+rice_rep_026.jpg,train,pilot_v2,rice_rep_026.jpg,pilot-v2-approved,2
+whole_mango_wm_002.jpg,train,pilot_v2,whole_mango_wm_002.jpg,pilot-v2-approved,12
+whole_mango_wm_003.jpg,train,pilot_v2,whole_mango_wm_003.jpg,pilot-v2-approved,2
+whole_mango_wm_004.jpg,train,pilot_v2,whole_mango_wm_004.jpg,pilot-v2-approved,2
+whole_mango_wm_005.jpg,train,pilot_v2,whole_mango_wm_005.jpg,pilot-v2-approved,10
+whole_mango_wm_006.jpg,train,pilot_v2,whole_mango_wm_006.jpg,pilot-v2-approved,2
+whole_mango_wm_008.jpg,train,pilot_v2,whole_mango_wm_008.jpg,pilot-v2-approved,8
+whole_mango_wm_009.jpg,train,pilot_v2,whole_mango_wm_009.jpg,pilot-v2-approved,16
+whole_mango_wm_010.jpg,train,pilot_v2,whole_mango_wm_010.jpg,pilot-v2-approved,35
+whole_mango_wm_012.jpg,train,pilot_v2,whole_mango_wm_012.jpg,pilot-v2-approved,1
+whole_mango_wm_014.jpg,train,pilot_v2,whole_mango_wm_014.jpg,pilot-v2-approved,44
+whole_mango_wm_015.jpg,train,pilot_v2,whole_mango_wm_015.jpg,pilot-v2-approved,1
+whole_mango_wm_016.jpg,train,pilot_v2,whole_mango_wm_016.jpg,pilot-v2-approved,17
+whole_mango_wm_020.jpg,train,pilot_v2,whole_mango_wm_020.jpg,pilot-v2-approved,1
+kottu_wm_006.jpg,val,pilot_v2,kottu_wm_006.jpg,pilot-v2-approved,1
+kottu_wm_008.jpg,val,pilot_v2,kottu_wm_008.jpg,pilot-v2-approved,1
+mango_flesh_add_007.jpg,val,pilot_v2,mango_flesh_add_007.jpg,pilot-v2-approved,1
+mango_flesh_add_010.jpg,val,pilot_v2,mango_flesh_add_010.jpg,pilot-v2-approved,1
+mango_flesh_add_014.jpg,val,pilot_v2,mango_flesh_add_014.jpg,pilot-v2-approved,2
+mango_flesh_add_016.jpg,val,pilot_v2,mango_flesh_add_016.jpg,pilot-v2-approved,3
+rice_rep_002.jpg,val,pilot_v2,rice_rep_002.jpg,pilot-v2-approved,1
+rice_rep_018.jpg,val,pilot_v2,rice_rep_018.jpg,pilot-v2-approved,1
+rice_rep_022.jpg,val,pilot_v2,rice_rep_022.jpg,pilot-v2-approved,1
+rice_rep_027.jpg,val,pilot_v2,rice_rep_027.jpg,pilot-v2-approved,1
+whole_mango_wm_013.jpg,val,pilot_v2,whole_mango_wm_013.jpg,pilot-v2-approved,1
+whole_mango_wm_017.jpg,val,pilot_v2,whole_mango_wm_017.jpg,pilot-v2-approved,1
+whole_mango_wm_018.jpg,val,pilot_v2,whole_mango_wm_018.jpg,pilot-v2-approved,2
+whole_mango_wm_019.jpg,val,pilot_v2,whole_mango_wm_019.jpg,pilot-v2-approved,1
+kottu_wm_005.jpg,test,pilot_v2,kottu_wm_005.jpg,pilot-v2-approved,1
+kottu_wm_020.jpg,test,pilot_v2,kottu_wm_020.jpg,pilot-v2-approved,1
+mango_flesh_add_009.jpg,test,pilot_v2,mango_flesh_add_009.jpg,pilot-v2-approved,1
+mango_flesh_add_015.jpg,test,pilot_v2,mango_flesh_add_015.jpg,pilot-v2-approved,1
+mango_flesh_add_019.jpg,test,pilot_v2,mango_flesh_add_019.jpg,pilot-v2-approved,5
+rice_rep_003.jpg,test,pilot_v2,rice_rep_003.jpg,pilot-v2-approved,3
+rice_rep_006.jpg,test,pilot_v2,rice_rep_006.jpg,pilot-v2-approved,3
+rice_rep_015.jpg,test,pilot_v2,rice_rep_015.jpg,pilot-v2-approved,1
+rice_rep_020.jpg,test,pilot_v2,rice_rep_020.jpg,pilot-v2-approved,3
+whole_mango_wm_001.jpg,test,pilot_v2,whole_mango_wm_001.jpg,pilot-v2-approved,1
+whole_mango_wm_011.jpg,test,pilot_v2,whole_mango_wm_011.jpg,pilot-v2-approved,2
+banana_peel_rf_0000.jpg,train,banana_peels,JPEG-image-236_jpeg.rf.ced975aa85e2508d53743253c1a3a4e2.jpg,roboflow-human,1
+banana_peel_rf_0001.jpg,train,banana_peels,JPEG-image-240_jpeg.rf.6066a700d95ec5757e740731be6d0b69.jpg,roboflow-human,1
+banana_peel_rf_0002.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-10-PM-1-_jpeg.rf.2c847181fa61907fddc00d04c8b8cfe0.jpg,roboflow-human,1
+banana_peel_rf_0003.jpg,train,banana_peels,JPEG-image-378_jpeg.rf.5ab688b640a4d5bd68a147a1e511d346.jpg,roboflow-human,1
+banana_peel_rf_0004.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-06-PM-1-_jpeg.rf.db427c6dbc43ba97ae2112a8231e627e.jpg,roboflow-human,1
+banana_peel_rf_0005.jpg,test,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-20-PM-1-_jpeg.rf.ea46aef86b7d1d7bdc71ccaa0f6480b6.jpg,roboflow-human,1
+banana_peel_rf_0006.jpg,val,banana_peels,JPEG-image-368_jpeg.rf.4f733bf2ef76cc22f6df734a0a2d62d9.jpg,roboflow-human,1
+banana_peel_rf_0007.jpg,train,banana_peels,JPEG-image-205_jpeg.rf.8e98852641fc8d5fb2a75428adf17351.jpg,roboflow-human,1
+banana_peel_rf_0008.jpg,val,banana_peels,JPEG-image-308_jpeg.rf.69aef11e72d2bcfbcc8721918ccf4222.jpg,roboflow-human,1
+banana_peel_rf_0009.jpg,train,banana_peels,JPEG-image-319_jpeg.rf.58a47e8d6789265209be847d816dc09c.jpg,roboflow-human,1
+banana_peel_rf_0010.jpg,train,banana_peels,JPEG-image-343_jpeg.rf.fc680ee23cc1dd1eddabd696a3970b4f.jpg,roboflow-human,1
+banana_peel_rf_0011.jpg,train,banana_peels,WhatsApp-Image-2022-02-16-at-10-25-32-PM_jpeg.rf.67c6e5c58168538782fe0fa76c320254.jpg,roboflow-human,1
+banana_peel_rf_0012.jpg,train,banana_peels,JPEG-image-372_jpeg.rf.b05c5305403f0afc1907d47add1bb689.jpg,roboflow-human,1
+banana_peel_rf_0013.jpg,train,banana_peels,JPEG-image-386_jpeg.rf.b042a376273344d35a923f1a4a56afe3.jpg,roboflow-human,1
+banana_peel_rf_0014.jpg,val,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-28-PM-3-_jpeg.rf.46b1418d05f957055d31cec5f1bb1c7e.jpg,roboflow-human,2
+banana_peel_rf_0015.jpg,train,banana_peels,JPEG-image-361_jpeg.rf.516e7d486ed84f2675e4fec462de9489.jpg,roboflow-human,1
+banana_peel_rf_0016.jpg,val,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-59-PM_jpeg.rf.5542b235612130150efbda4b2b98980d.jpg,roboflow-human,1
+banana_peel_rf_0017.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-12-PM_jpeg.rf.7834cb0d2fb22bae0030bf0b41446057.jpg,roboflow-human,1
+banana_peel_rf_0018.jpg,test,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-28-PM-4-_jpeg.rf.6dc89d124c8ab4ca66996aac2b8c93e7.jpg,roboflow-human,2
+banana_peel_rf_0019.jpg,val,banana_peels,JPEG-image-342_jpeg.rf.e38627a46ce268ceb19ba65f83c9923d.jpg,roboflow-human,1
+banana_peel_rf_0020.jpg,test,banana_peels,WhatsApp-Image-2022-02-18-at-7-20-12-PM-1-_jpeg.rf.d1f2b4a290404e168f85b24d8910a86d.jpg,roboflow-human,2
+banana_peel_rf_0021.jpg,val,banana_peels,JPEG-image-233_jpeg.rf.c20f878f04a22d23386d5127e1223c87.jpg,roboflow-human,1
+banana_peel_rf_0022.jpg,val,banana_peels,JPEG-image-358_jpeg.rf.ef372bc88f55c7ba411618057111d5c3.jpg,roboflow-human,1
+banana_peel_rf_0023.jpg,train,banana_peels,JPEG-image-288_jpeg.rf.f504731e9247bef56d2b4e22e32a5058.jpg,roboflow-human,1
+banana_peel_rf_0024.jpg,test,banana_peels,JPEG-image-210_jpeg.rf.d9e4fcef5a9b78bb4227e7ef4c4ce392.jpg,roboflow-human,1
+banana_peel_rf_0025.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-25-PM-3-_jpeg.rf.79505ccc0d8e34c37d9f84cb42703176.jpg,roboflow-human,1
+banana_peel_rf_0026.jpg,train,banana_peels,JPEG-image-352_jpeg.rf.5635023a19e7de8aceb099d5045ed31b.jpg,roboflow-human,1
+banana_peel_rf_0027.jpg,train,banana_peels,JPEG-image-344_jpeg.rf.20895a8166f5a106a39b030cc51b5293.jpg,roboflow-human,1
+banana_peel_rf_0028.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-08-PM_jpeg.rf.669927299edb5b19355522aa1e9d982d.jpg,roboflow-human,1
+banana_peel_rf_0029.jpg,val,banana_peels,JPEG-image-260_jpeg.rf.fb300dd1e40d262ced7400fcef7b40db.jpg,roboflow-human,1
+banana_peel_rf_0030.jpg,train,banana_peels,JPEG-image-299_jpeg.rf.88b74fb98eeac4453a90ddcceec76d3f.jpg,roboflow-human,1
+banana_peel_rf_0031.jpg,train,banana_peels,JPEG-image-203_jpeg.rf.abfcdfc8a5a7d1c9156321e1c45f5240.jpg,roboflow-human,1
+banana_peel_rf_0032.jpg,test,banana_peels,JPEG-image-206_jpeg.rf.e310b6285e337be8a9855e315cf088cc.jpg,roboflow-human,1
+banana_peel_rf_0033.jpg,train,banana_peels,JPEG-image-287_jpeg.rf.2e8138093a4a3ad6430716d578b1afc5.jpg,roboflow-human,1
+banana_peel_rf_0034.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-28-PM-2-_jpeg.rf.2db110fc0f1616fb482b5a01ce1121ce.jpg,roboflow-human,1
+banana_peel_rf_0035.jpg,test,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-26-PM_jpeg.rf.5ac43332aadb87db8891cdc3fce5b628.jpg,roboflow-human,1
+banana_peel_rf_0036.jpg,val,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-28-PM-2-_jpeg.rf.a42bc541f5d7b45e0a7e4a3481409f92.jpg,roboflow-human,2
+banana_peel_rf_0037.jpg,train,banana_peels,JPEG-image-402_jpeg.rf.3dc3ee6f1ff58492b85cff30214eae89.jpg,roboflow-human,1
+banana_peel_rf_0038.jpg,train,banana_peels,WhatsApp-Image-2022-02-18-at-7-20-07-PM-1-_jpeg.rf.266ebedb7484e118049dfecaa3817d48.jpg,roboflow-human,1
+banana_peel_rf_0039.jpg,train,banana_peels,JPEG-image-355_jpeg.rf.bec3fbaf5cec1ba02ee3e00f6c28d3f6.jpg,roboflow-human,1
+banana_peel_rf_0040.jpg,val,banana_peels,JPEG-image-350_jpeg.rf.06983f1641ab8118e737301fad7702ca.jpg,roboflow-human,1
+banana_peel_rf_0041.jpg,train,banana_peels,89jd_jpg.rf.4c6f106642d01e68e6292fa3ea1991d6.jpg,roboflow-human,1
+banana_peel_rf_0042.jpg,test,banana_peels,JPEG-image-258_jpeg.rf.10dfa22184f14575462901a2980ad512.jpg,roboflow-human,1
+banana_peel_rf_0043.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-24-PM_jpeg.rf.2f1065b2b7989690f43c321e34331ff3.jpg,roboflow-human,1
+banana_peel_rf_0044.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-47-PM-5-_jpeg.rf.b6a02f4ee83211c4f181a66aa7f69672.jpg,roboflow-human,1
+banana_peel_rf_0045.jpg,val,banana_peels,JPEG-image-362_jpeg.rf.e5102d37dea00c6681c348fbffda4f96.jpg,roboflow-human,1
+banana_peel_rf_0046.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-06-PM-1-_jpeg.rf.27d1361f418ce78b1570899863456110.jpg,roboflow-human,1
+banana_peel_rf_0047.jpg,train,banana_peels,JPEG-image-276_jpeg.rf.dd5b5ace0e1a30652e11eea65f1df2f9.jpg,roboflow-human,1
+banana_peel_rf_0048.jpg,test,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-00-PM-2-_jpeg.rf.61a9a7a229f765c98a608b123f78a7e4.jpg,roboflow-human,1
+banana_peel_rf_0049.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-06-PM-2-_jpeg.rf.092b053acddb67bef367770243689a48.jpg,roboflow-human,1
+banana_peel_rf_0050.jpg,train,banana_peels,JPEG-image-291_jpeg.rf.3fe91b0b2e83b960ed1de610861e0817.jpg,roboflow-human,1
+banana_peel_rf_0051.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-47-PM_jpeg.rf.8f61ee01c7432303135e017009ce9ada.jpg,roboflow-human,1
+banana_peel_rf_0052.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-22-PM_jpeg.rf.a09fc3a100306504ae12fad43cf444e9.jpg,roboflow-human,1
+banana_peel_rf_0053.jpg,train,banana_peels,JPEG-image-220_jpeg.rf.a7fc16ad7810520460dc9e39e928ad0f.jpg,roboflow-human,1
+banana_peel_rf_0054.jpg,train,banana_peels,JPEG-image-244_jpeg.rf.55a3f2a2300f25622ae1f1c97b640adc.jpg,roboflow-human,1
+banana_peel_rf_0055.jpg,train,banana_peels,JPEG-image-369_jpeg.rf.80defbcd9812a0e77d9c797b24e4f90d.jpg,roboflow-human,1
+banana_peel_rf_0056.jpg,test,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-06-PM-3-_jpeg.rf.2569fe0bdbe032c030205d3b5765f970.jpg,roboflow-human,1
+banana_peel_rf_0057.jpg,train,banana_peels,WhatsApp-Image-2022-02-18-at-7-20-08-PM-1-_jpeg.rf.8005afb5fe835104493c52f1554e1d36.jpg,roboflow-human,1
+banana_peel_rf_0058.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-27-PM-1-_jpeg.rf.a07621c87a0e6548db302d6b4ffabe08.jpg,roboflow-human,1
+banana_peel_rf_0059.jpg,test,banana_peels,JPEG-image-295_jpeg.rf.3654bc4af8d13e444bb8a7f66190fe68.jpg,roboflow-human,1
+banana_peel_rf_0060.jpg,train,banana_peels,JPEG-image-374_jpeg.rf.c863ec5cb9ee87c7945b9382365cedc1.jpg,roboflow-human,1
+banana_peel_rf_0061.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-02-PM-1-_jpeg.rf.ae1d8f3702c89b798217062ec960737a.jpg,roboflow-human,1
+banana_peel_rf_0062.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-02-PM-3-_jpeg.rf.44baba1e864ae67b8c3ce4a6f29035e5.jpg,roboflow-human,1
+banana_peel_rf_0063.jpg,train,banana_peels,JPEG-image-329_jpeg.rf.b8306922e5cface8daad5bd07c84390a.jpg,roboflow-human,1
+banana_peel_rf_0064.jpg,train,banana_peels,WhatsApp-Image-2022-02-18-at-7-20-10-PM_jpeg.rf.eea8aed53636ef068cbda3192784268f.jpg,roboflow-human,1
+banana_peel_rf_0065.jpg,train,banana_peels,JPEG-image-326_jpeg.rf.d3d042ff0974f65336b789d27f79f28d.jpg,roboflow-human,1
+banana_peel_rf_0066.jpg,test,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-03-PM-1-_jpeg.rf.0490c7c564f022b511ed9ce714074e5f.jpg,roboflow-human,1
+banana_peel_rf_0067.jpg,train,banana_peels,JPEG-image-387_jpeg.rf.1176b57f6d6f7d37f02be4e66704caa1.jpg,roboflow-human,1
+banana_peel_rf_0068.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-05-PM_jpeg.rf.8d8fd08c248c50167b80534e1c21d72a.jpg,roboflow-human,1
+banana_peel_rf_0069.jpg,train,banana_peels,JPEG-image-348_jpeg.rf.5a696211032a3037a5c68c6963b5bc1f.jpg,roboflow-human,1
+banana_peel_rf_0070.jpg,val,banana_peels,JPEG-image-293_jpeg.rf.6d44429c1b79b7b15e16e827149fe2b0.jpg,roboflow-human,1
+banana_peel_rf_0071.jpg,test,banana_peels,JPEG-image-268_jpeg.rf.ce933343e96153a1d2781ad8769ab589.jpg,roboflow-human,1
+banana_peel_rf_0072.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-25-PM_jpeg.rf.2efb86e6fa5f941aa41a24d49e15c0f8.jpg,roboflow-human,2
+banana_peel_rf_0073.jpg,test,banana_peels,JPEG-image-328_jpeg.rf.d4b5e9f68562335e5d031a73af24dfbc.jpg,roboflow-human,1
+banana_peel_rf_0074.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-30-PM-1-_jpeg.rf.350fddc37f4130edc489a61c9532143c.jpg,roboflow-human,1
+banana_peel_rf_0075.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-27-PM_jpeg.rf.53bc391dd1260191f8f47e118c78ff1f.jpg,roboflow-human,2
+banana_peel_rf_0076.jpg,val,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-23-PM-3-_jpeg.rf.595e813aa6ba4f228f7607fdad989e52.jpg,roboflow-human,1
+banana_peel_rf_0077.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-25-PM-1-_jpeg.rf.37326784591c254d930e29245caa08fe.jpg,roboflow-human,1
+banana_peel_rf_0078.jpg,train,banana_peels,WhatsApp-Image-2022-02-18-at-7-20-15-PM-2-_jpeg.rf.930822496464b89abc592c35bc13f436.jpg,roboflow-human,1
+banana_peel_rf_0079.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-07-PM-3-_jpeg.rf.b66354d996b5a4ef13cee21dff1e012b.jpg,roboflow-human,1
+banana_peel_rf_0080.jpg,test,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-26-PM-1-_jpeg.rf.6d298bf19e3219e5c4fb34f91dfbfc7d.jpg,roboflow-human,2
+banana_peel_rf_0081.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-02-PM-2-_jpeg.rf.1866afeb95ab143b1754a1a5346b1749.jpg,roboflow-human,1
+banana_peel_rf_0082.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-25-PM-2-_jpeg.rf.b207e1c4c0b19ed2705b079a8bce8da4.jpg,roboflow-human,2
+banana_peel_rf_0083.jpg,train,banana_peels,JPEG-image-267_jpeg.rf.97a1e22be9a95777c420d64abc4f2659.jpg,roboflow-human,1
+banana_peel_rf_0084.jpg,train,banana_peels,JPEG-image-354_jpeg.rf.757cd15ca32cbb16bd06d3e05f349fa0.jpg,roboflow-human,1
+banana_peel_rf_0085.jpg,val,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-04-PM_jpeg.rf.d6065d9186275525610ba253716e40d2.jpg,roboflow-human,1
+banana_peel_rf_0086.jpg,test,banana_peels,JPEG-image-405_jpeg.rf.2e3b2db33615ab64478611b85b58e35f.jpg,roboflow-human,1
+banana_peel_rf_0087.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-09-PM-2-_jpeg.rf.51262ff59786c84b5be451dacd2bc39b.jpg,roboflow-human,1
+banana_peel_rf_0088.jpg,train,banana_peels,JPEG-image-292_jpeg.rf.9df1de6a539c56ad6ba5081d35fdf8db.jpg,roboflow-human,1
+banana_peel_rf_0089.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-25-PM-4-_jpeg.rf.6f1b95b1319a22e5cf2c81c8d46f951b.jpg,roboflow-human,2
+banana_peel_rf_0090.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-04-PM-3-_jpeg.rf.0947fe6e32925073d83df3f08d925566.jpg,roboflow-human,1
+banana_peel_rf_0091.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-09-PM_jpeg.rf.7a11d58463a92ba161edbd1ef3f1ad9d.jpg,roboflow-human,1
+banana_peel_rf_0092.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-24-PM-2-_jpeg.rf.2d31b9a418ebd677944533d1712d7199.jpg,roboflow-human,2
+banana_peel_rf_0093.jpg,train,banana_peels,JPEG-image-237_jpeg.rf.dcfe7ae14253766bd3cd6faf92ef61f6.jpg,roboflow-human,1
+banana_peel_rf_0094.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-09-PM-1-_jpeg.rf.793b14653e4e31bb369be6379404ccf9.jpg,roboflow-human,1
+banana_peel_rf_0095.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-27-PM-4-_jpeg.rf.bc6dce1cd0f91afa1c14b122a25076b8.jpg,roboflow-human,1
+banana_peel_rf_0096.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-27-PM-1-_jpeg.rf.80fa2127aed6546465de81667f0ddd4f.jpg,roboflow-human,2
+banana_peel_rf_0097.jpg,train,banana_peels,JPEG-image-249_jpeg.rf.9fb7f853de27d7e30e1f115d3a67b260.jpg,roboflow-human,1
+banana_peel_rf_0098.jpg,train,banana_peels,JPEG-image-391_jpeg.rf.63ce381df78bfc510576091d1bf4156c.jpg,roboflow-human,1
+banana_peel_rf_0099.jpg,test,banana_peels,JPEG-image-332_jpeg.rf.6bcfff109820e43bb9f3022401a01d5e.jpg,roboflow-human,1
+banana_peel_rf_0100.jpg,val,banana_peels,JPEG-image-305_jpeg.rf.7b99dfcb563f2a6f7bc43dcfbdd04249.jpg,roboflow-human,1
+banana_peel_rf_0101.jpg,test,banana_peels,WhatsApp-Image-2022-02-18-at-7-20-16-PM-1-_jpeg.rf.c18bef4d13022ce5f55e435aa3ff5f20.jpg,roboflow-human,1
+banana_peel_rf_0102.jpg,train,banana_peels,JPEG-image-284_jpeg.rf.780b973494d852db51a686efe2ed5eaf.jpg,roboflow-human,1
+banana_peel_rf_0103.jpg,val,banana_peels,JPEG-image-225_jpeg.rf.533203c3f3a78947dd327c76dbd7d193.jpg,roboflow-human,1
+banana_peel_rf_0104.jpg,train,banana_peels,JPEG-image-407_jpeg.rf.ef72d6b3212d58f02aa5ebff4ec056d0.jpg,roboflow-human,1
+banana_peel_rf_0105.jpg,train,banana_peels,WhatsApp-Image-2022-01-16-at-12-00-16-PM-1-_jpeg.rf.f4f374a0143540dda907c52da2852337.jpg,roboflow-human,1
+banana_peel_rf_0106.jpg,train,banana_peels,JPEG-image-265_jpeg.rf.ef54de6f2948721d5778f51a8045bb88.jpg,roboflow-human,1
+banana_peel_rf_0107.jpg,train,banana_peels,WhatsApp-Image-2022-01-16-at-12-00-15-PM-4-_jpeg.rf.e164f7b6cdea171f66067df3c3b89ccc.jpg,roboflow-human,1
+banana_peel_rf_0108.jpg,val,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-05-PM-1-_jpeg.rf.7b35cf8a3ffaf9a4b171efb152c03e8a.jpg,roboflow-human,1
+banana_peel_rf_0109.jpg,train,banana_peels,WhatsApp-Image-2022-01-16-at-12-00-16-PM-3-_jpeg.rf.82a22b1bb078b05405167ce87a7ebb23.jpg,roboflow-human,1
+banana_peel_rf_0110.jpg,train,banana_peels,JPEG-image-252_jpeg.rf.cc8b4f44119114d7914aa9a2af06212e.jpg,roboflow-human,1
+banana_peel_rf_0111.jpg,test,banana_peels,JPEG-image-209_jpeg.rf.42c0b8781caf9d231d9011680a826fc0.jpg,roboflow-human,1
+banana_peel_rf_0112.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-29-PM-1-_jpeg.rf.5d1e606a1c6409f3d54a6a9c2997bce9.jpg,roboflow-human,1
+banana_peel_rf_0113.jpg,test,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-26-PM-5-_jpeg.rf.9b11723423735701bf48e67310ec1759.jpg,roboflow-human,2
+banana_peel_rf_0114.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-25-PM-4-_jpeg.rf.e841c59f4196529171e7b06f0da48d22.jpg,roboflow-human,1
+banana_peel_rf_0115.jpg,train,banana_peels,JPEG-image-273_jpeg.rf.f4a42d4589a3888a7a83af6ba1952246.jpg,roboflow-human,1
+banana_peel_rf_0116.jpg,train,banana_peels,JPEG-image-230_jpeg.rf.85c8b25496612d70cf86924d63dea56d.jpg,roboflow-human,1
+banana_peel_rf_0117.jpg,train,banana_peels,JPEG-image-271_jpeg.rf.c0309a78f4ed2446ef9483fa44576af2.jpg,roboflow-human,1
+banana_peel_rf_0118.jpg,train,banana_peels,JPEG-image-395_jpeg.rf.5c1f802044b311eccd8e123f1482db27.jpg,roboflow-human,1
+banana_peel_rf_0119.jpg,train,banana_peels,JPEG-image-376_jpeg.rf.7d83b9b8a22b8dee1350bcbcd7be84b7.jpg,roboflow-human,1
+banana_peel_rf_0120.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-29-PM-3-_jpeg.rf.b601e52d5474658074efd8dfe837696c.jpg,roboflow-human,1
+banana_peel_rf_0121.jpg,val,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-24-PM-5-_jpeg.rf.fe52359ed6ade8c7b5ec5e15cda4fc1e.jpg,roboflow-human,1
+banana_peel_rf_0122.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-59-PM-2-_jpeg.rf.9227c6428ac98074f9d7eb02b268fbfa.jpg,roboflow-human,1
+banana_peel_rf_0123.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-46-PM-2-_jpeg.rf.0c0d2acc514217b1cdf4e5ea8aa7a504.jpg,roboflow-human,1
+banana_peel_rf_0124.jpg,train,banana_peels,WhatsApp-Image-2022-01-16-at-12-00-16-PM_jpeg.rf.4daff720a0a102376a450afe9990cebd.jpg,roboflow-human,1
+banana_peel_rf_0125.jpg,train,banana_peels,JPEG-image-275_jpeg.rf.4fe171a69b5212d27a6d1fa692515191.jpg,roboflow-human,1
+banana_peel_rf_0126.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-03-PM_jpeg.rf.f1bcd862be1ea0c7f4966f2caa8f1fb2.jpg,roboflow-human,1
+banana_peel_rf_0127.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-28-PM-1-_jpeg.rf.df11926b91014fbf05eb766159db4220.jpg,roboflow-human,1
+banana_peel_rf_0128.jpg,train,banana_peels,JPEG-image-219_jpeg.rf.86c42ea973e187b3eaa16aae3907085a.jpg,roboflow-human,1
+banana_peel_rf_0129.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-11-PM-3-_jpeg.rf.e0b70ebae28e7b9aadfe1dca10a4b241.jpg,roboflow-human,1
+banana_peel_rf_0130.jpg,train,banana_peels,WhatsApp-Image-2022-01-20-at-12-28-48-PM-1-_jpeg.rf.73183d18ee4f08892b2acb407bb204a8.jpg,roboflow-human,1
+banana_peel_rf_0131.jpg,test,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-58-PM-2-_jpeg.rf.f1f4850a9af793b7eb987c9ed082345c.jpg,roboflow-human,1
+banana_peel_rf_0132.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-06-PM-2-_jpeg.rf.53f4644ed0072aa5369cb7603c670c8c.jpg,roboflow-human,1
+banana_peel_rf_0133.jpg,val,banana_peels,JPEG-image-389_jpeg.rf.f79d9d3a031192c8767b1a36e22d2038.jpg,roboflow-human,1
+banana_peel_rf_0134.jpg,train,banana_peels,JPEG-image-338_jpeg.rf.99bc2de26acf9f25d074c425079a55c7.jpg,roboflow-human,1
+banana_peel_rf_0135.jpg,train,banana_peels,WhatsApp-Image-2022-01-27-at-4-48-22-PM-1-_jpeg.rf.c318c99cc8ccf300cd5970316c47e60a.jpg,roboflow-human,1
+banana_peel_rf_0136.jpg,val,banana_peels,JPEG-image-353_jpeg.rf.ab2229fc51762e3fe51cc7b40b767bca.jpg,roboflow-human,1
+banana_peel_rf_0137.jpg,val,banana_peels,JPEG-image-363_jpeg.rf.5afc7cd695a6b2a2c23db134aa3300de.jpg,roboflow-human,1
+banana_peel_rf_0138.jpg,train,banana_peels,JPEG-image-213_jpeg.rf.e704bb5db3fc702eb459cbf7d1bb6550.jpg,roboflow-human,1
+banana_peel_rf_0139.jpg,train,banana_peels,JPEG-image-254_jpeg.rf.62e60f744a0fd4d2e611910aa72addb1.jpg,roboflow-human,1
+banana_peel_rf_0140.jpg,train,banana_peels,JPEG-image-274_jpeg.rf.1a9dad35c0fdc814dfae1326f6f5f825.jpg,roboflow-human,1
+banana_peel_rf_0141.jpg,train,banana_peels,JPEG-image-377_jpeg.rf.1fa2818aa7be1f438d7c3d7ebbeff278.jpg,roboflow-human,1
+banana_peel_rf_0142.jpg,train,banana_peels,JPEG-image-238_jpeg.rf.201b6c9abe7b032131a8f3a5b62b5531.jpg,roboflow-human,1
+banana_peel_rf_0143.jpg,train,banana_peels,JPEG-image-357_jpeg.rf.7f9d48edd657cd7c6f3b6440f516ef1a.jpg,roboflow-human,1
+banana_peel_rf_0144.jpg,test,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-03-PM_jpeg.rf.f621dfcbc92bd46eeddb3921ff8eabb4.jpg,roboflow-human,1
+banana_peel_rf_0145.jpg,test,banana_peels,WhatsApp-Image-2022-01-24-at-3-35-13-PM_jpeg.rf.9bc42f9c5bb9b2d55b9069d59f2d6379.jpg,roboflow-human,1
+banana_peel_rf_0146.jpg,train,banana_peels,WhatsApp-Image-2022-01-24-at-3-36-19-PM-3-_jpeg.rf.b3881a75ec6d490274b44b0ed109003e.jpg,roboflow-human,1
+banana_peel_rf_0147.jpg,val,banana_peels,WhatsApp-Image-2022-01-27-at-4-49-05-PM-2-_jpeg.rf.458c364a21318bed9b3e9564e62fd0c6.jpg,roboflow-human,1
+banana_peel_rf_0148.jpg,train,banana_peels,JPEG-image-266_jpeg.rf.c18e9908c03e7999eee7d5d818eeb424.jpg,roboflow-human,1
+banana_peel_rf_0149.jpg,train,banana_peels,JPEG-image-298_jpeg.rf.51dbd0020c351eabdd028aa90c11f81a.jpg,roboflow-human,1
+banana_whole_kg_0000.jpg,train,whole_banana,rotated_by_60_Screen Shot 2018-06-12 at 9.45.28 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0001.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.38.29 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0002.jpg,val,whole_banana,translation_Screen Shot 2018-06-12 at 8.48.07 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0003.jpg,train,whole_banana,saltandpepper_Screen Shot 2018-06-12 at 9.44.49 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0004.jpg,train,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.03.01 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0005.jpg,test,whole_banana,translation_Screen Shot 2018-06-12 at 9.59.02 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0006.jpg,train,whole_banana,translation_Screen Shot 2018-06-12 at 9.41.57 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0007.jpg,val,whole_banana,saltandpepper_Screen Shot 2018-06-12 at 9.17.27 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0008.jpg,test,whole_banana,rotated_by_30_Screen Shot 2018-06-12 at 9.18.07 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0009.jpg,test,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.56.56 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0010.jpg,train,whole_banana,saltandpepper_Screen Shot 2018-06-12 at 9.53.36 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0011.jpg,test,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.43.27 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0012.jpg,train,whole_banana,rotated_by_15_Screen Shot 2018-06-12 at 9.14.28 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0013.jpg,test,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.01.27 PM.png,coco-yolov8-pseudo,2
+banana_whole_kg_0014.jpg,train,whole_banana,Screen Shot 2018-06-12 at 10.08.01 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0015.jpg,train,whole_banana,saltandpepper_Screen Shot 2018-06-12 at 9.56.28 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0016.jpg,train,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.02.15 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0017.jpg,val,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.42.49 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0018.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 8.48.24 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0019.jpg,train,whole_banana,rotated_by_15_Screen Shot 2018-06-12 at 9.40.10 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0020.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 10.02.09 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0021.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.23.24 PM.png,coco-yolov8-pseudo,3
+banana_whole_kg_0022.jpg,test,whole_banana,Screen Shot 2018-06-12 at 10.02.19 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0023.jpg,test,whole_banana,translation_Screen Shot 2018-06-12 at 9.53.57 PM.png,coco-yolov8-pseudo,2
+banana_whole_kg_0024.jpg,train,whole_banana,translation_Screen Shot 2018-06-12 at 8.56.16 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0025.jpg,val,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.42.44 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0026.jpg,val,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.39.28 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0027.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.47.39 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0028.jpg,train,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.10.20 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0029.jpg,train,whole_banana,Screen Shot 2018-06-12 at 9.12.06 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0030.jpg,train,whole_banana,rotated_by_60_Screen Shot 2018-06-12 at 9.23.24 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0031.jpg,test,whole_banana,saltandpepper_Screen Shot 2018-06-12 at 10.01.07 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0032.jpg,val,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.11.17 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0033.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.26.07 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0034.jpg,test,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 8.56.01 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0035.jpg,train,whole_banana,rotated_by_30_Screen Shot 2018-06-12 at 8.49.30 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0036.jpg,train,whole_banana,rotated_by_30_Screen Shot 2018-06-12 at 9.11.43 PM.png,coco-yolov8-pseudo,2
+banana_whole_kg_0037.jpg,train,whole_banana,rotated_by_15_Screen Shot 2018-06-12 at 8.55.53 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0038.jpg,train,whole_banana,rotated_by_30_Screen Shot 2018-06-12 at 8.55.28 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0039.jpg,test,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.56.39 PM.png,coco-yolov8-pseudo,2
+banana_whole_kg_0040.jpg,train,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.08.00 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0041.jpg,test,whole_banana,Screen Shot 2018-06-12 at 9.12.11 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0042.jpg,train,whole_banana,rotated_by_30_Screen Shot 2018-06-12 at 9.12.40 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0043.jpg,train,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.56.16 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0044.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.50.38 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0045.jpg,val,whole_banana,Screen Shot 2018-06-12 at 9.02.24 PM.png,coco-yolov8-pseudo,2
+banana_whole_kg_0046.jpg,train,whole_banana,Screen Shot 2018-06-12 at 8.52.16 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0047.jpg,train,whole_banana,Screen Shot 2018-06-12 at 8.58.53 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0048.jpg,train,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.49.32 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0049.jpg,train,whole_banana,rotated_by_15_Screen Shot 2018-06-12 at 9.59.12 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0050.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.28.04 PM.png,coco-yolov8-pseudo,2
+banana_whole_kg_0051.jpg,train,whole_banana,saltandpepper_Screen Shot 2018-06-12 at 9.25.23 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0052.jpg,train,whole_banana,rotated_by_15_Screen Shot 2018-06-12 at 9.11.52 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0053.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.47.55 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0054.jpg,train,whole_banana,rotated_by_30_Screen Shot 2018-06-12 at 9.58.56 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0055.jpg,train,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.17.19 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0056.jpg,train,whole_banana,rotated_by_60_Screen Shot 2018-06-12 at 10.01.58 PM.png,coco-yolov8-pseudo,2
+banana_whole_kg_0057.jpg,val,whole_banana,translation_Screen Shot 2018-06-12 at 9.17.19 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0058.jpg,val,whole_banana,rotated_by_60_Screen Shot 2018-06-12 at 9.47.32 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0059.jpg,train,whole_banana,translation_Screen Shot 2018-06-12 at 9.10.20 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0060.jpg,test,whole_banana,rotated_by_30_Screen Shot 2018-06-12 at 9.25.09 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0061.jpg,train,whole_banana,translation_Screen Shot 2018-06-12 at 9.58.07 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0062.jpg,train,whole_banana,translation_Screen Shot 2018-06-12 at 8.57.29 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0063.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.10.04 PM.png,coco-yolov8-pseudo,2
+banana_whole_kg_0064.jpg,train,whole_banana,rotated_by_15_Screen Shot 2018-06-12 at 9.01.21 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0065.jpg,train,whole_banana,Screen Shot 2018-06-12 at 9.05.21 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0066.jpg,train,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.21.05 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0067.jpg,val,whole_banana,vertical_flip_Screen Shot 2018-06-12 at 9.55.46 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0068.jpg,train,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.47.39 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0069.jpg,train,whole_banana,translation_Screen Shot 2018-06-12 at 9.22.13 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0070.jpg,train,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.19.42 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0071.jpg,train,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 10.06.33 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0072.jpg,train,whole_banana,rotated_by_75_Screen Shot 2018-06-12 at 9.57.58 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0073.jpg,val,whole_banana,translation_Screen Shot 2018-06-12 at 8.49.52 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0074.jpg,val,whole_banana,translation_Screen Shot 2018-06-12 at 9.19.03 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0075.jpg,train,whole_banana,rotated_by_30_Screen Shot 2018-06-12 at 9.10.32 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0076.jpg,train,whole_banana,rotated_by_60_Screen Shot 2018-06-12 at 9.27.56 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0077.jpg,train,whole_banana,translation_Screen Shot 2018-06-12 at 9.00.22 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0078.jpg,train,whole_banana,rotated_by_45_Screen Shot 2018-06-12 at 9.48.39 PM.png,coco-yolov8-pseudo,1
+banana_whole_kg_0079.jpg,train,whole_banana,Screen Shot 2018-06-12 at 9.02.44 PM.png,coco-yolov8-pseudo,1
