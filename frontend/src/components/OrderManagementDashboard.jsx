@@ -567,19 +567,46 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
     fetchOrderData();
   }, [selectedDaysRange]);
 
+  const fetchLiveOrdersState = async () => {
+    try {
+      const [ordersRes, statsRes, tablesRes] = await Promise.all([
+        axios.get("http://localhost:8000/api/orders").catch(() => null),
+        axios.get("http://localhost:8000/api/orders/stats").catch(() => null),
+        axios.get("http://localhost:8000/api/orders/tables").catch(() => null)
+      ]);
+      if (Array.isArray(ordersRes?.data?.orders)) setOrders(ordersRes.data.orders);
+      if (statsRes?.data) setStats(statsRes.data);
+      if (tablesRes?.data?.tables?.length > 0) setTables(tablesRes.data.tables);
+    } catch (err) {
+      console.warn("Could not sync live KDS orders:", err);
+    }
+  };
+
+  // Sync latest orders when switching tabs/views and keep KDS Tickets auto-refreshed
+  useEffect(() => {
+    const activeView = viewMode !== 'all' ? viewMode : adminActiveTab;
+    if (activeView === 'kds' || activeView === 'tables_map' || activeView === 'orders_ledger') {
+      fetchLiveOrdersState();
+    }
+    if (activeView === 'kds') {
+      const interval = setInterval(fetchLiveOrdersState, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [adminActiveTab, viewMode]);
+
   const fetchOrderData = async () => {
     try {
       setLoading(true);
       const [menuRes, ordersRes, statsRes, tablesRes, dailySalesRes, reservationsRes] = await Promise.all([
-        axios.get("http://localhost:8000/api/orders/menu"),
-        axios.get("http://localhost:8000/api/orders"),
-        axios.get("http://localhost:8000/api/orders/stats"),
-        axios.get("http://localhost:8000/api/orders/tables"),
+        axios.get("http://localhost:8000/api/orders/menu").catch(() => ({ data: null })),
+        axios.get("http://localhost:8000/api/orders").catch(() => ({ data: null })),
+        axios.get("http://localhost:8000/api/orders/stats").catch(() => ({ data: null })),
+        axios.get("http://localhost:8000/api/orders/tables").catch(() => ({ data: null })),
         axios.get(`http://localhost:8000/api/orders/daily-sales?days=${selectedDaysRange}`).catch(() => ({ data: null })),
         axios.get("http://localhost:8000/api/orders/reservations").catch(() => ({ data: null }))
       ]);
       if (menuRes.data?.menu?.length > 0) setMenu(menuRes.data.menu);
-      if (ordersRes.data?.orders?.length > 0) setOrders(ordersRes.data.orders);
+      if (Array.isArray(ordersRes.data?.orders) && ordersRes.data.orders.length > 0) setOrders(ordersRes.data.orders);
       if (statsRes.data) setStats(statsRes.data);
       if (tablesRes.data?.tables?.length > 0) setTables(tablesRes.data.tables);
       if (dailySalesRes.data) {
@@ -672,7 +699,12 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
 
       try {
         const res = await axios.post("http://localhost:8000/api/orders", payload);
-        setOrderSuccessMessage(`Order #${res.data.order.order_number} placed for ${res.data.order.table_no}! Smart FIFO ingredients deducted.`);
+        const createdOrder = res.data?.order;
+        if (createdOrder) {
+          setOrders(prev => [createdOrder, ...prev.filter(o => o.id !== createdOrder.id)]);
+        }
+        setOrderSuccessMessage(`Order #${createdOrder?.order_number ?? 'NEW'} placed for ${createdOrder?.table_no ?? payload.table_no}! Sent to KDS & Smart FIFO ingredients deducted.`);
+        await fetchLiveOrdersState();
       } catch (networkErr) {
         console.warn("Backend unavailable, placing order in local offline state:", networkErr);
         const newOrderNum = Math.floor(85 + Math.random() * 20);
@@ -692,7 +724,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
             };
           }),
           total_amount_lkr: (effectiveUnitPrice * Number(portionCount)),
-          status: "in_prep",
+          status: "pending",
           table_status: "occupied",
           station_id: selectedDish.station_id || "station-1",
           station_name: selectedDish.station_name || "Hot Wok & Kottu Station",
@@ -713,7 +745,6 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
         setStats(prev => prev ? {
           ...prev,
           active_kitchen_tickets: prev.active_kitchen_tickets + 1,
-          in_prep_count: prev.in_prep_count + 1,
           total_revenue_lkr: prev.total_revenue_lkr + (effectiveUnitPrice * Number(portionCount))
         } : prev);
         setOrderSuccessMessage(`Order #${newOrderNum} placed for ${payload.table_no}! Smart FIFO ingredients deducted.`);
@@ -760,9 +791,22 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
     }
   };
 
+  const POS_MENU_CATEGORIES = [...MAIN_MENU_CATEGORIES, 'Pizza', 'Seafood'];
+
   const filteredMenu = selectedCategory === "All"
     ? menu
-    : menu.filter(m => mapToMainMenuCategory(m.category, m.name) === selectedCategory);
+    : menu.filter(m => {
+        const rawCat = String(m.category || '').trim().toLowerCase();
+        const dishName = String(m.name || '').trim().toLowerCase();
+        if (selectedCategory === 'Pizza') {
+          return rawCat.includes('pizza') || dishName.includes('pizza') || dishName.includes('calzone');
+        }
+        if (selectedCategory === 'Seafood') {
+          return rawCat.includes('seafood') || rawCat.includes('fish') ||
+            ['seafood', 'salmon', 'prawn', 'crab', 'lobster', 'calamari', 'cuttlefish', 'squid', 'octopus', 'tuna', 'fish'].some(k => dishName.includes(k));
+        }
+        return mapToMainMenuCategory(m.category, m.name) === selectedCategory;
+      });
 
   const pendingOrders = orders.filter(o => o.status === 'pending');
   const inPrepOrders = orders.filter(o => o.status === 'in_prep');
@@ -1007,49 +1051,49 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
       {/* ========================================================================= */}
       {currentView === 'pos_menu' && (
         <div className="glass-panel p-3.5 sm:p-6 rounded-xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-[#d1ded5] dark:border-slate-800 space-y-4 sm:space-y-5 shadow-sm animate-fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-[#e1eae4] dark:border-slate-800 pb-3 sm:pb-4">
-            <div>
-              <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                <Utensils className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                POS Food Menu & Recipe Ingredients (BOM)
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Click any dish to inspect required cold storage ingredient batches or place customer orders
-              </p>
-            </div>
-
-            {/* Category Filter Pills & Add New Item Button */}
-            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                {["All", ...MAIN_MENU_CATEGORIES].map(cat => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(cat);
-                      setCurrentDishPage(1);
-                    }}
-                    className={`px-3 py-1.5 sm:px-3.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
-                      selectedCategory === cat
-                        ? 'bg-emerald-700 text-white shadow-sm'
-                        : 'bg-[#f0f5f2] dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-700 border border-[#d1ded5] dark:border-slate-700'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
+          <div className="space-y-3 border-b border-[#e1eae4] dark:border-slate-800 pb-3 sm:pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Utensils className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+                  POS Food Menu & Recipe Ingredients (BOM)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  Click any dish to inspect required cold storage ingredient batches or place customer orders
+                </p>
               </div>
 
               {/* Add New Item Button */}
               <button
                 type="button"
                 onClick={() => setShowAddMenuItemModal(true)}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 sm:py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black rounded-xl shadow-sm hover:shadow-md transition-all active:scale-95 flex-shrink-0"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 sm:py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black rounded-xl shadow-sm hover:shadow-md transition-all active:scale-95 flex-shrink-0 self-start sm:self-auto"
                 title="Add New Dish to POS Menu & Database"
               >
                 <Plus className="h-4 w-4 stroke-[3]" />
                 <span>Add New Item</span>
               </button>
+            </div>
+
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {["All", ...POS_MENU_CATEGORIES].map(cat => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat);
+                    setCurrentDishPage(1);
+                  }}
+                  className={`px-3 py-1.5 sm:px-3.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                    selectedCategory === cat
+                      ? 'bg-emerald-700 text-white shadow-sm'
+                      : 'bg-[#f0f5f2] dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-700 border border-[#d1ded5] dark:border-slate-700'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -1287,7 +1331,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
                       )}
 
                       <div className="pt-2 border-t border-[#e1eae4] dark:border-slate-700 flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-slate-500">{ord.station_name.split('&')[0]}</span>
+                        <span className="text-[10px] font-bold text-slate-500">{(ord.station_name || 'Hot Kitchen').split('&')[0]}</span>
                         <button
                           onClick={() => handleUpdateStatus(ord.id, 'in_prep')}
                           className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1 shadow-sm transition-colors"

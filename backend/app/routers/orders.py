@@ -920,7 +920,7 @@ def place_new_order(payload: CreateOrderPayload):
     if not payload.items:
         raise HTTPException(status_code=400, detail="Order must contain at least 1 item")
 
-    order_num = len(orders_db) + 81
+    order_num = max((int(o.get("order_number", 80)) for o in orders_db), default=80) + 1
     order_id = f"ORD-{order_num:04d}"
     
     order_items = []
@@ -929,9 +929,17 @@ def place_new_order(payload: CreateOrderPayload):
     primary_station_id = "station-1"
     primary_station_name = "Hot Kitchen"
     max_prep_time = 6
+    catalog_refreshed = False
 
     for it in payload.items:
         menu_item = next((m for m in ALL_MENU_ITEMS if m["id"] == it.menu_id), None)
+        if not menu_item and not catalog_refreshed and firebase_service.is_connected:
+            try:
+                get_menu_catalog()
+                catalog_refreshed = True
+                menu_item = next((m for m in ALL_MENU_ITEMS if m["id"] == it.menu_id), None)
+            except Exception:
+                pass
         if not menu_item:
             menu_item = next((m for m in MENU_ITEMS if m["id"] == it.menu_id), None)
         if not menu_item:
@@ -948,14 +956,14 @@ def place_new_order(payload: CreateOrderPayload):
         if it.portion_size and menu_item.get("has_portions") and menu_item.get("portions"):
             portion_variant = next((p for p in menu_item["portions"] if str(p.get("size", "")).lower() == str(it.portion_size).lower()), None)
 
-        unit_price = float(portion_variant["price_lkr"]) if (portion_variant and portion_variant.get("price_lkr")) else float(menu_item["price_lkr"])
+        unit_price = float(portion_variant["price_lkr"]) if (portion_variant and portion_variant.get("price_lkr")) else float(menu_item.get("price_lkr") or menu_item.get("price") or 1500.0)
         recipe_bom_to_use = portion_variant["recipe_bom"] if (portion_variant and portion_variant.get("recipe_bom")) else menu_item.get("recipe_bom", [])
         
         subtotal = unit_price * qty
         total_amount += subtotal
-        primary_station_id = menu_item["station_id"]
-        primary_station_name = menu_item["station_name"]
-        max_prep_time = max(max_prep_time, menu_item["prep_time_mins"])
+        primary_station_id = menu_item.get("station_id") or "station-1"
+        primary_station_name = menu_item.get("station_name") or "Hot Kitchen"
+        max_prep_time = max(max_prep_time, int(menu_item.get("prep_time_mins") or 8))
 
         item_display_name = f"{menu_item['name']} ({it.portion_size})" if it.portion_size else menu_item["name"]
 
@@ -968,11 +976,19 @@ def place_new_order(payload: CreateOrderPayload):
         })
 
         # Smart FIFO Ingredient Deduction from Inventory
-        for bom in recipe_bom_to_use:
-            total_req = bom["required_kg"] * qty
+        for bom in (recipe_bom_to_use or []):
+            if not isinstance(bom, dict):
+                continue
+            ing_name = str(bom.get("ingredient_name") or bom.get("name") or "Ingredient")
+            ing_cat = str(bom.get("category") or "")
+            try:
+                req_kg = float(bom.get("required_kg") or bom.get("ratio") or 0.1)
+            except (TypeError, ValueError):
+                req_kg = 0.1
+            total_req = req_kg * qty
             candidates = [
                 inv for inv in inventory_db 
-                if (bom["ingredient_name"].lower() in inv["name"].lower() or bom["category"].lower() == inv["category"].lower())
+                if (ing_name.lower() in inv["name"].lower() or (ing_cat and ing_cat.lower() == inv["category"].lower()))
                 and inv.get("risk_level") != "Critical"
             ]
             candidates.sort(key=lambda x: x.get("remaining_shelf_life_hours", 999.0))
@@ -995,7 +1011,7 @@ def place_new_order(payload: CreateOrderPayload):
                 })
             else:
                 deducted_log.append({
-                    "item": bom["ingredient_name"],
+                    "item": ing_name,
                     "amount_kg": round(total_req, 2),
                     "batch": "STANDARD-STOCK"
                 })

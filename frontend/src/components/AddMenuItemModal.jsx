@@ -58,7 +58,11 @@ const STATION_OPTIONS = [
   { id: 'station-5', name: 'Dessert & Beverage Bar' }
 ];
 
-const CATEGORY_OPTIONS = MAIN_MENU_CATEGORIES;
+const CATEGORY_OPTIONS = [
+  ...MAIN_MENU_CATEGORIES,
+  'Pizza',
+  'Seafood',
+];
 
 const PRESET_IMAGES = [
   { label: 'Seafood Rice', url: '/images/dishes/dish_7.jpg' },

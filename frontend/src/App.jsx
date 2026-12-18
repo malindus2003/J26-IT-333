@@ -116,6 +116,7 @@ export default function App() {
   const [currentVisionFeatures, setCurrentVisionFeatures] = useState(null);
   const [showAlertsCenter, setShowAlertsCenter] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [refreshTrigger] = useState(0);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
