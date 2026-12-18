@@ -5,7 +5,7 @@ import {
   CheckSquare, Pizza, Plus, Minus, Hash, Search, Cpu, Sparkles, Database, Layers,
   CheckCheck, Armchair, PackageCheck, RefreshCw, Filter, ArrowUpRight, ShoppingBag, Check, Zap,
   ChevronDown, Bell, Calendar, BarChart2, Target, Sunrise, Sun, Moon, UserPlus, Star, BadgeCheck,
-  GraduationCap, BookOpen, Edit3, Trash2, Save
+  GraduationCap, BookOpen, Edit3, Trash2, Save, Eye, EyeOff
 } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend, ReferenceArea } from 'recharts';
 import axios from 'axios';
@@ -14,11 +14,33 @@ import { DEFAULT_STAFF_30 } from '../data/staffData';
 export default function KitchenStaffDashboard({
   isDarkMode,
   currentRole = 'admin',
+  currentUser = null,
   refreshTrigger,
   onRefresh,
   onNavigateModule
 }) {
   const isAdmin = String(currentRole || '').toLowerCase() === 'admin';
+  const loggedInEmpId = useMemo(() => {
+    if (currentUser?.emp_id) return String(currentUser.emp_id).toUpperCase();
+    const emailPrefix = String(currentUser?.email || '').split('@')[0].toUpperCase();
+    if (emailPrefix.startsWith('EMP')) return emailPrefix;
+    return !isAdmin ? 'EMP01' : null;
+  }, [currentUser, isAdmin]);
+  const [privateProfileData, setPrivateProfileData] = useState(null);
+  const [privateProfileLoading, setPrivateProfileLoading] = useState(false);
+  const [updatingCourseTitle, setUpdatingCourseTitle] = useState(null);
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(Boolean(currentUser?.must_change_password));
+  const [newlyProvisionedCreds, setNewlyProvisionedCreds] = useState(null);
+  const [issuingLoginEmpId, setIssuingLoginEmpId] = useState(null);
+  const [copiedCredField, setCopiedCredField] = useState('');
+
+  useEffect(() => {
+    setMustChangePassword(Boolean(currentUser?.must_change_password));
+  }, [currentUser?.must_change_password, currentUser?.email]);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [simulateLowEfficiency, setSimulateLowEfficiency] = useState(false);
@@ -33,7 +55,7 @@ export default function KitchenStaffDashboard({
   const [liveOrders, setLiveOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [lastOrderSyncTime, setLastOrderSyncTime] = useState("");
-  const [activeKitchenTab, setActiveKitchenTab] = useState('all'); // Default to Full Kitchen Ops (All Views)
+  const [activeKitchenTab, setActiveKitchenTab] = useState(() => (!isAdmin ? 'staff' : 'all')); // Individual staff lands on My Profile & Training
   const [kdsSearchQuery, setKdsSearchQuery] = useState("");
   const [kdsStationFilter, setKdsStationFilter] = useState("all");
   const [clearedCompletedIds, setClearedCompletedIds] = useState(() => {
@@ -49,7 +71,7 @@ export default function KitchenStaffDashboard({
   const [upskillProgramFilter, setUpskillProgramFilter] = useState('ALL'); // 'ALL' | 'Supervised Apprenticeship' | 'Targeted Culinary Course' | 'Cross-Station Training' | 'CRITICAL'
   const [upskillStationFilter, setUpskillStationFilter] = useState('ALL');
   const [upskillSearchQuery, setUpskillSearchQuery] = useState('');
-  const [upskillPageSize, setUpskillPageSize] = useState(12);
+  const [upskillPageSize, setUpskillPageSize] = useState(100);
   const [firebaseStatus, setFirebaseStatus] = useState({ connected: true, status: 'connected' });
   const [enrolledPathways, setEnrolledPathways] = useState(() => {
     try {
@@ -61,9 +83,15 @@ export default function KitchenStaffDashboard({
   });
   const [isAuditingUpskill, setIsAuditingUpskill] = useState(false);
   const [isSimulatingEfficiencyDrop, setIsSimulatingEfficiencyDrop] = useState(false);
+  const [showSimSandbox, setShowSimSandbox] = useState(false);
+  const [showUpskillStationMenu, setShowUpskillStationMenu] = useState(false);
+  const [showUpskillPageMenu, setShowUpskillPageMenu] = useState(false);
   const [simulatedStaffEmpId, setSimulatedStaffEmpId] = useState('EMP30'); // Trainee Kaveen
   const [staffSearchQuery, setStaffSearchQuery] = useState("");
   const [staffStationFilter, setStaffStationFilter] = useState("all");
+  const [staffTierFilter, setStaffTierFilter] = useState("");
+  const [showStaffTierMenu, setShowStaffTierMenu] = useState(false);
+  const [showStaffStationMenu, setShowStaffStationMenu] = useState(false);
   // --- Dynamic Staff Reallocation Rotation & Fair-Share Pool State ---
   const [staffReallocationHistory, setStaffReallocationHistory] = useState(() => {
     try {
@@ -93,6 +121,13 @@ export default function KitchenStaffDashboard({
   const [demandItemSearch, setDemandItemSearch] = useState('');
   const [demandStationFilter, setDemandStationFilter] = useState('all');
   const [showItemPrepTable, setShowItemPrepTable] = useState(true);
+  const [expandedChefStations, setExpandedChefStations] = useState({
+    Seafood: true,
+    Pizza: true,
+    'Cold Salad': true,
+    Dessert: true,
+    Beverages: true
+  });
   const [currentLiveDate, setCurrentLiveDate] = useState(() => new Date());
 
   // Periodically refresh real-time calendar date every 30 seconds
@@ -119,14 +154,13 @@ export default function KitchenStaffDashboard({
     emp_id: '',
     name: '',
     role: 'Chef de Partie (Level 3)',
-    base_station: 'Hot Kitchen',
+    base_station: 'Seafood',
     shift: '07:00 AM - 04:00 PM',
     hot_kitchen: 4,
     grill_station: 3,
     cold_salad: 3,
     pizza_station: 3,
     fryer_station: 3,
-    efficiency_rating: 81,
     skill_gap: 'Cold Salad Presentation & Fast Dressing Emulsions',
     training_recommendation: 'Cold Chain Hygiene & Fast Garde Manger Dressing Emulsions',
     career_progression: 'Target: Line Specialist Track (72% Milestones Complete)',
@@ -140,14 +174,13 @@ export default function KitchenStaffDashboard({
     emp_id: '',
     name: '',
     role: 'Chef de Partie (Level 3)',
-    base_station: 'Hot Kitchen',
+    base_station: 'Seafood',
     shift: '07:00 AM - 04:00 PM',
     hot_kitchen: 4,
     grill_station: 3,
     cold_salad: 3,
     pizza_station: 3,
     fryer_station: 3,
-    efficiency_rating: 85,
     skill_gap: '',
     training_recommendation: '',
     career_progression: '',
@@ -200,7 +233,10 @@ export default function KitchenStaffDashboard({
                 }
               });
             }
-            const mergedStaff = (metricsRes.data.staff || []).map(s => {
+            const incomingStaff = (metricsRes.data.staff && metricsRes.data.staff.length > 0)
+              ? metricsRes.data.staff
+              : (prev.staff && prev.staff.length > 0 ? prev.staff : DEFAULT_STAFF_30);
+            const mergedStaff = incomingStaff.map(s => {
               const match = reallocatedMap.get(s.id) || reallocatedMap.get(s.name);
               return match ? { ...s, ...match } : s;
             });
@@ -352,25 +388,19 @@ export default function KitchenStaffDashboard({
       return fallbackText;
     };
 
-    const morningTotal = morningOrders.length;
-    const afternoonTotal = afternoonOrders.length;
-    const eveningTotal = eveningOrders.length;
-
     const morningDishes = countDishes(morningOrders);
     const afternoonDishes = countDishes(afternoonOrders);
     const eveningDishes = countDishes(eveningOrders);
 
-    const totalActualToday = morningTotal + afternoonTotal + eveningTotal;
     const totalDishesToday = morningDishes + afternoonDishes + eveningDishes;
 
-    const predictedToday = workloadAnalytics?.predicted_daily_orders?.[0]?.predicted_orders || 417;
-    const progressPct = totalActualToday > 0 ? Math.min(100, Math.round((totalActualToday / predictedToday) * 100)) : 0;
+    const predictedDishesToday = workloadAnalytics?.predicted_daily_orders?.[0]?.predicted_kitchen_dishes || 84;
+    const dishProgressPct = totalDishesToday > 0 ? Math.min(100, Math.round((totalDishesToday / predictedDishesToday) * 100)) : 0;
 
     return {
-      totalActualToday,
       totalDishesToday,
-      predictedToday,
-      progressPct,
+      predictedDishesToday,
+      dishProgressPct,
       activeShift,
       liveTicketsCount: liveOrders.length,
       periods: [
@@ -379,7 +409,6 @@ export default function KitchenStaffDashboard({
           name: 'Morning',
           shiftLabel: 'Breakfast Shift',
           timeRange: '06:00 – 11:30',
-          orders: morningTotal,
           dishes: morningDishes,
           status: curTime >= 11.5 ? 'Completed' : 'Active Now',
           isCurrent: activeShift === 'morning',
@@ -391,7 +420,6 @@ export default function KitchenStaffDashboard({
           name: 'Afternoon/Lunch',
           shiftLabel: 'Lunch Rush Peak',
           timeRange: '11:30 – 16:30',
-          orders: afternoonTotal,
           dishes: afternoonDishes,
           status: curTime >= 16.5 ? 'Completed' : (curTime >= 11.5 ? 'Active Now' : 'Upcoming'),
           isCurrent: activeShift === 'afternoon',
@@ -403,7 +431,6 @@ export default function KitchenStaffDashboard({
           name: 'Evening/Night',
           shiftLabel: 'Dinner & Late Service',
           timeRange: '16:30 – 23:00',
-          orders: eveningTotal,
           dishes: eveningDishes,
           status: curTime >= 16.5 ? 'Active Now' : 'Upcoming',
           isCurrent: activeShift === 'evening',
@@ -451,24 +478,7 @@ export default function KitchenStaffDashboard({
     }
   };
 
-  const filteredStaffList = useMemo(() => {
-    const list = data?.staff || [];
-    return list.filter(m => {
-      const q = staffSearchQuery.toLowerCase();
-      const matchesSearch = !staffSearchQuery ||
-        (m.name && m.name.toLowerCase().includes(q)) ||
-        (m.id && m.id.toLowerCase().includes(q)) ||
-        (m.assigned_station && m.assigned_station.toLowerCase().includes(q)) ||
-        (m.skill_gap && m.skill_gap.toLowerCase().includes(q)) ||
-        (m.training_recommendation && m.training_recommendation.toLowerCase().includes(q)) ||
-        (m.career_progression && m.career_progression.toLowerCase().includes(q));
-
-      const matchesStation = staffStationFilter === 'all' ||
-        (m.assigned_station && m.assigned_station.toLowerCase().includes(staffStationFilter.toLowerCase()));
-
-      return matchesSearch && matchesStation;
-    });
-  }, [data?.staff, staffSearchQuery, staffStationFilter]);
+  // filteredStaffList is computed below after staffTodayStationMap so all 30 CSV staff map cleanly across all 5 dashboard stations
 
   const handleApplyProactiveSchedule = async () => {
     try {
@@ -497,16 +507,16 @@ export default function KitchenStaffDashboard({
   };
 
   const computeDerivedStaffMetrics = (scores, role, baseStation) => {
-    const avg = ((Number(scores.hot_kitchen) || 3) + 
-                 (Number(scores.grill_station) || 3) + 
-                 (Number(scores.cold_salad) || 3) + 
-                 (Number(scores.pizza_station) || 3) + 
-                 (Number(scores.fryer_station) || 3)) / 5.0;
+    const avg = ((Number(scores.hot_kitchen) || 3) +
+      (Number(scores.grill_station) || 3) +
+      (Number(scores.cold_salad) || 3) +
+      (Number(scores.pizza_station) || 3) +
+      (Number(scores.fryer_station) || 3)) / 5.0;
     const eff = Math.min(98, Math.max(55, Math.round(avg * 17.5 + 11.0)));
-    
+
     const stationKeys = ['hot_kitchen', 'grill_station', 'cold_salad', 'pizza_station', 'fryer_station'];
     const minKey = stationKeys.reduce((min, k) => (Number(scores[k]) || 3) < (Number(scores[min]) || 3) ? k : min, stationKeys[0]);
-    
+
     const gapMap = {
       hot_kitchen: {
         gap: "High-Heat Saute & Fast Wok Stir-Fry Control",
@@ -562,7 +572,6 @@ export default function KitchenStaffDashboard({
       const derived = computeDerivedStaffMetrics(updatedScores, prev.role, prev.base_station);
       return {
         ...updatedScores,
-        efficiency_rating: derived.efficiency,
         skill_gap: derived.derivedGap,
         training_recommendation: derived.derivedTraining,
         career_progression: derived.derivedProgression
@@ -587,8 +596,8 @@ export default function KitchenStaffDashboard({
       {
         name: "Chef Sandun Wickrema",
         role: "Station Line Specialist (Level 3)",
-        base_station: "Grill",
-        shift: "11:00 AM - 09:30 PM",
+        base_station: "Dessert",
+        shift: "11:00 AM - 08:00 PM",
         hot_kitchen: 4,
         grill_station: 5,
         cold_salad: 3,
@@ -600,7 +609,7 @@ export default function KitchenStaffDashboard({
         name: "Chef Dilshan Jayawardena",
         role: "Chef de Partie (Level 3)",
         base_station: "Pizza",
-        shift: "01:00 PM - 10:00 PM",
+        shift: "11:00 AM - 08:00 PM",
         hot_kitchen: 3,
         grill_station: 2,
         cold_salad: 4,
@@ -630,7 +639,6 @@ export default function KitchenStaffDashboard({
     setNewStaffForm({
       ...pick,
       emp_id: generatedId,
-      efficiency_rating: derived.efficiency,
       skill_gap: derived.derivedGap,
       training_recommendation: derived.derivedTraining,
       career_progression: derived.derivedProgression,
@@ -647,14 +655,13 @@ export default function KitchenStaffDashboard({
       emp_id: `EMP${nextNum < 10 ? '0' + nextNum : nextNum}`,
       name: '',
       role: 'Chef de Partie (Level 3)',
-      base_station: 'Hot Kitchen',
+      base_station: 'Seafood',
       shift: '07:00 AM - 04:00 PM',
       hot_kitchen: 4,
       grill_station: 3,
       cold_salad: 3,
       pizza_station: 3,
       fryer_station: 3,
-      efficiency_rating: 81,
       skill_gap: 'Cold Salad Presentation & Fast Dressing Emulsions',
       training_recommendation: 'Cold Chain Hygiene & Fast Garde Manger Dressing Emulsions',
       career_progression: 'Target: Line Specialist Track (72% Milestones Complete)',
@@ -662,6 +669,159 @@ export default function KitchenStaffDashboard({
       join_date: new Date().toISOString().split('T')[0]
     });
   };
+
+  // Smart Role-Based Star Rating Presets aligned with 5 KDS Stations
+  const getSmartStarPreset = (role = "", baseStation = "Seafood") => {
+    const rl = String(role || "").toLowerCase();
+    const stColMap = {
+      "Seafood": "hot_kitchen",
+      "Dessert": "grill_station",
+      "Cold Salad": "cold_salad",
+      "Pizza": "pizza_station",
+      "Beverages": "fryer_station"
+    };
+    const homeCol = stColMap[baseStation] || "hot_kitchen";
+    let stars = { hot_kitchen: 2, grill_station: 2, cold_salad: 2, pizza_station: 2, fryer_station: 2 };
+
+    if (rl.includes("executive chef") || rl.includes("head chef")) {
+      stars = { hot_kitchen: 4, grill_station: 4, cold_salad: 4, pizza_station: 4, fryer_station: 4 };
+      stars[homeCol] = 5;
+    } else if (rl.includes("sous chef")) {
+      stars = { hot_kitchen: 4, grill_station: 4, cold_salad: 3, pizza_station: 4, fryer_station: 4 };
+      stars[homeCol] = 5;
+    } else if (rl.includes("float")) {
+      stars = { hot_kitchen: 4, grill_station: 4, cold_salad: 4, pizza_station: 4, fryer_station: 4 };
+    } else if (rl.includes("lead") || rl.includes("specialist")) {
+      stars = { hot_kitchen: 3, grill_station: 3, cold_salad: 3, pizza_station: 3, fryer_station: 3 };
+      stars[homeCol] = 5;
+    } else if (rl.includes("cdp") || rl.includes("chef de partie")) {
+      stars = { hot_kitchen: 2, grill_station: 2, cold_salad: 2, pizza_station: 2, fryer_station: 2 };
+      stars[homeCol] = 4;
+    } else if (rl.includes("commis i") && !rl.includes("commis ii") && !rl.includes("commis iii")) {
+      stars = { hot_kitchen: 2, grill_station: 2, cold_salad: 2, pizza_station: 2, fryer_station: 2 };
+      stars[homeCol] = 3;
+    } else if (rl.includes("commis ii") || rl.includes("commis iii")) {
+      stars = { hot_kitchen: 2, grill_station: 2, cold_salad: 2, pizza_station: 2, fryer_station: 2 };
+      stars[homeCol] = 3;
+    } else if (rl.includes("trainee") || rl.includes("apprentice")) {
+      stars = { hot_kitchen: 1, grill_station: 1, cold_salad: 1, pizza_station: 1, fryer_station: 1 };
+      stars[homeCol] = 2;
+    } else {
+      stars[homeCol] = 4;
+    }
+    return stars;
+  };
+
+  // Real-Time Tiered T-Shaped Auto-Classification for New Staff Onboarding Preview & Submission
+  const liveNewStaffTShaped = useMemo(() => {
+    const role = String(newStaffForm.role || "Chef de Partie (Level 3)");
+    const name = String(newStaffForm.name || "");
+    const combined = `${name} ${role}`.toLowerCase();
+    const homeStation = newStaffForm.base_station || "Seafood";
+    const stColMap = {
+      "Seafood": "hot_kitchen",
+      "Dessert": "grill_station",
+      "Cold Salad": "cold_salad",
+      "Pizza": "pizza_station",
+      "Beverages": "fryer_station"
+    };
+    const backupMap = {
+      "Seafood": "Pizza",
+      "Dessert": "Cold Salad",
+      "Cold Salad": "Beverages",
+      "Pizza": "Seafood",
+      "Beverages": "Cold Salad"
+    };
+    const mentorMap = {
+      "Seafood": "Chef Kamal (Head Chef)",
+      "Dessert": "Chef Samantha (Pastry & Dessert Lead)",
+      "Cold Salad": "Chef Priyantha (Pantry In-Charge)",
+      "Pizza": "Chef Amara (Pizza Lead)",
+      "Beverages": "Chef Sunil (Beverage & Bar Lead)"
+    };
+    const homeCol = stColMap[homeStation] || "hot_kitchen";
+    const backupStation = backupMap[homeStation] || "Pizza";
+    const backupCol = stColMap[backupStation] || "pizza_station";
+    const homeScore = Number(newStaffForm[homeCol] || 3);
+    const backupScore = Number(newStaffForm[backupCol] || 2);
+    const avgScore = (
+      Number(newStaffForm.hot_kitchen || 3) +
+      Number(newStaffForm.grill_station || 3) +
+      Number(newStaffForm.cold_salad || 3) +
+      Number(newStaffForm.pizza_station || 3) +
+      Number(newStaffForm.fryer_station || 3)
+    ) / 5.0;
+
+    let tier = "mid_level";
+    let tierLabel = "Mid-Level Specialist";
+    let tierDot = "bg-emerald-500";
+    let surgeRule = "Priority #2 Backup";
+    let mentor = mentorMap[homeStation] || "Chef Kamal (Head Chef)";
+    let focusLabel = "Skill Focus";
+    let focusText = "";
+    let trainingLabel = "Auto Training Pathway";
+    let trainingText = "";
+    let careerText = `Target: ${homeStation} Specialist Track`;
+
+    if (combined.includes("float")) {
+      tier = "float_specialist";
+      tierLabel = "Float Specialist";
+      tierDot = "bg-sky-500";
+      surgeRule = "Priority #1 Surge Pool";
+      focusText = `Multi-Station Surge Balancing (Avg ${avgScore.toFixed(1)}★ Across 5 Bays)`;
+      trainingText = "Rapid Cross-Bay Surge Switching & Peak-Hour Line Balancing";
+      careerText = "Senior Float & Multi-Station Lead Track (82% Milestones)";
+    } else if (/(executive chef|head chef|sous chef|lead|in-charge)/i.test(combined)) {
+      tier = "senior_lead";
+      tierLabel = /(executive|head|sous)/i.test(combined) ? "Executive Lead" : "Station Lead";
+      tierDot = "bg-amber-500";
+      surgeRule = "Protected Leadership";
+      mentor = "Self-Directed (Station Mentor)";
+      focusLabel = "Leadership Focus";
+      focusText = `${homeStation} Mastery (${homeScore}★) — Operations & QA Leadership`;
+      trainingLabel = "Mentorship Role";
+      trainingText = `Station Mentor for ${homeStation} — No Basic Training Required`;
+      careerText = "Executive Kitchen Leadership Track (90% Milestones)";
+    } else if (/(trainee|apprentice|commis ii|commis iii)/i.test(combined)) {
+      tier = "junior_trainee";
+      tierLabel = "Junior / Trainee";
+      tierDot = "bg-purple-500";
+      surgeRule = "Protected (Home Foundation)";
+      focusText = `${homeStation} Foundation (${homeScore}★ → 4★ Target)`;
+      trainingText = homeScore <= 2
+        ? `Supervised ${homeStation} Apprenticeship (2–3 Months)`
+        : `${homeStation} Home Mastery Course (3–4 Weeks)`;
+      careerText = "Apprentice Onboarding & Station Foundation (35% Completed)";
+    } else {
+      if (homeScore < 4) {
+        focusText = `${homeStation} Mastery (${homeScore}★ → 4★)`;
+        trainingText = `${homeStation} Targeted Mastery Course (4 Weeks)`;
+      } else if (backupScore < 4) {
+        focusText = `T-Shaped Backup Readiness (${backupStation} ${backupScore}★ → 4★)`;
+        trainingText = `${backupStation} Cross-Station Backup Training (14 Days)`;
+      } else {
+        focusText = `${homeStation} & ${backupStation} Peak-Rush Speed Optimization`;
+        trainingText = `Senior Line Specialist & Surge Backup Readiness`;
+      }
+      careerText = `Target: ${homeStation} Line Specialist Track (72% Milestones)`;
+    }
+
+    return {
+      tier,
+      tierLabel,
+      tierDot,
+      surgeRule,
+      homeStation,
+      backupStation: tier === "mid_level" ? backupStation : (tier === "float_specialist" ? "All 5 Stations" : "Home Only"),
+      mentor,
+      focusLabel,
+      focusText,
+      trainingLabel,
+      trainingText,
+      careerText,
+      speedScore: Math.min(5.0, avgScore * 0.85 + 0.65).toFixed(1)
+    };
+  }, [newStaffForm]);
 
   const handleRegisterStaff = async (e) => {
     if (e) e.preventDefault();
@@ -684,10 +844,9 @@ export default function KitchenStaffDashboard({
         cold_salad: Number(newStaffForm.cold_salad),
         pizza_station: Number(newStaffForm.pizza_station),
         fryer_station: Number(newStaffForm.fryer_station),
-        efficiency_rating: Number(newStaffForm.efficiency_rating),
-        skill_gap: newStaffForm.skill_gap,
-        training_recommendation: newStaffForm.training_recommendation,
-        career_progression: newStaffForm.career_progression,
+        skill_gap: liveNewStaffTShaped.focusText,
+        training_recommendation: liveNewStaffTShaped.trainingText,
+        career_progression: liveNewStaffTShaped.careerText,
         contact_phone: newStaffForm.contact_phone
       };
 
@@ -714,7 +873,15 @@ export default function KitchenStaffDashboard({
           }
         } catch (uErr) { }
 
-        setDismissedToast(`🎉 Success: ${newMember.name} (${newMember.emp_id}) onboarded to ${newMember.assigned_station}!`);
+        const creds = res.data.credentials || null;
+        if (creds) {
+          setNewlyProvisionedCreds({
+            ...creds,
+            name: newMember.name,
+            mode: 'onboarded'
+          });
+        }
+        setDismissedToast(`${newMember.name} (${newMember.emp_id}) onboarded to ${newMember.assigned_station}.`);
         setTimeout(() => setDismissedToast(""), 5000);
 
         // Re-initialize the form for next entry
@@ -723,14 +890,13 @@ export default function KitchenStaffDashboard({
           emp_id: `EMP${nextNum < 10 ? '0' + nextNum : nextNum}`,
           name: '',
           role: 'Chef de Partie (Level 3)',
-          base_station: 'Hot Kitchen',
+          base_station: 'Seafood',
           shift: '07:00 AM - 04:00 PM',
           hot_kitchen: 4,
           grill_station: 3,
           cold_salad: 3,
           pizza_station: 3,
           fryer_station: 3,
-          efficiency_rating: 81,
           skill_gap: 'Cold Salad Presentation & Fast Dressing Emulsions',
           training_recommendation: 'Cold Chain Hygiene & Fast Garde Manger Dressing Emulsions',
           career_progression: 'Target: Line Specialist Track (72% Milestones Complete)',
@@ -761,7 +927,6 @@ export default function KitchenStaffDashboard({
       cold_salad: Number(staffMember.cold_salad || 3),
       pizza_station: Number(staffMember.pizza_station || 3),
       fryer_station: Number(staffMember.fryer_station || 3),
-      efficiency_rating: Number(staffMember.efficiency_rating ?? 85),
       skill_gap: staffMember.skill_gap || '',
       training_recommendation: staffMember.training_recommendation || '',
       career_progression: staffMember.career_progression || '',
@@ -792,7 +957,6 @@ export default function KitchenStaffDashboard({
         cold_salad: Number(editStaffForm.cold_salad),
         pizza_station: Number(editStaffForm.pizza_station),
         fryer_station: Number(editStaffForm.fryer_station),
-        efficiency_rating: Number(editStaffForm.efficiency_rating),
         skill_gap: editStaffForm.skill_gap,
         training_recommendation: editStaffForm.training_recommendation,
         career_progression: editStaffForm.career_progression,
@@ -903,28 +1067,47 @@ export default function KitchenStaffDashboard({
   const getStationForDish = (dishName = "") => {
     const nl = (dishName || "").toLowerCase();
     if (nl.includes("pizza") || nl.includes("margherita") || nl.includes("calzone") || nl.includes("diavola") || nl.includes("pepperoni") || nl.includes("garlic pizza")) return "Pizza";
-    if (nl.includes("smoothie") || nl.includes("juice") || nl.includes("tea") || nl.includes("coke") || nl.includes("sprite") || nl.includes("beverage") || nl.includes("coffee") || nl.includes("cola") || nl.includes("shake") || nl.includes("drink") || nl.includes("quencher")) return "Beverages";
-    if (nl.includes("salad") || nl.includes("greens") || nl.includes("avocado") || nl.includes("feta") || nl.includes("bowl") || nl.includes("fruit") || nl.includes("harvest")) return "Cold Salad";
-    if (nl.includes("waffle") || nl.includes("dessert") || nl.includes("cake") || nl.includes("pastry") || nl.includes("ice cream") || nl.includes("pancake") || nl.includes("pudding")) return "Dessert";
+    const beverageKeywords = [
+      "smoothie", "juice", "tea", "coke", "coca cola", "sprite", "fanta", "soda", "tonic", "water",
+      "beverage", "coffee", "cofee", "cappuccino", "latte", "espresso", "americano", "flat white",
+      "hot chocolate", "cold brew", "cola", "shake", "lassi", "drink", "quencher", "king coconut",
+      "lemonade", "mocktail", "arrack", "wine", "prosecco", "vodka", "gin", "rum", "whisky", "whiskey", "tequila",
+      "bacardi", "baileys", "cocktail", "mojito", "blue lagoon", "colada", "margarita", "daiquiri", "martini",
+      "mai tai", "sunrise", "caipirinha", "cuba libre", "sex on the beach", "cosmopolitan", "bellini",
+      "spritz", "sangria", "negroni", "whiskey sour", "long island", "bloody mary", "old fashioned", "manhattan", "shisha"
+    ];
+    if (beverageKeywords.some(k => nl.includes(k)) || (nl.includes("beer") && !nl.includes("battered"))) return "Beverages";
+    if (nl.includes("salad") || nl.includes("sald") || nl.includes("greens") || nl.includes("avocado") || nl.includes("feta") || nl.includes("bowl") || nl.includes("fruit") || nl.includes("harvest")) return "Cold Salad";
+    if (nl.includes("waffle") || nl.includes("dessert") || nl.includes("cake") || nl.includes("pastry") || nl.includes("ice cream") || nl.includes("pancake") || nl.includes("pan cake") || nl.includes("pudding") || nl.includes("panna cotta") || nl.includes("watalappan") || nl.includes("ice boat")) return "Dessert";
     // Seafood station covers seafood (salmon, cuttlefish, calamari, prawns, crab) as well as general line cooking
     return "Seafood";
+  };
+
+  const normalizeDashboardStation = (s) => {
+    const sl = (s || "").toLowerCase();
+    if (sl.includes("pizza")) return "Pizza";
+    if (sl.includes("salad") || sl.includes("cold")) return "Cold Salad";
+    if (sl.includes("dessert") || sl.includes("pastry") || sl.includes("waffle")) return "Dessert";
+    if (sl.includes("beverage") || sl.includes("bar") || sl.includes("juice") || sl.includes("tea") || sl.includes("coffee") || sl.includes("drink") || sl.includes("cocktail") || sl.includes("liquor") || sl.includes("beer") || sl.includes("wine")) return "Beverages";
+    if (sl.includes("seafood") || sl.includes("fish") || sl.includes("grill") || sl.includes("fryer") || sl.includes("hot") || sl.includes("wok") || sl.includes("main")) return "Seafood";
+    return "Seafood";
+  };
+
+  const getTicketDisplayStation = (ord) => {
+    if (!ord) return "Seafood";
+    const itemStations = Array.from(
+      new Set((ord.items || []).map(it => getStationForDish(it.name)).filter(Boolean))
+    );
+    if (itemStations.length > 0) return itemStations.join(" • ");
+    return normalizeDashboardStation(ord.station_name);
   };
 
   const getStationsForOrder = (ord) => {
     if (!ord) return [];
     const stations = new Set();
-    const normalizeStation = (s) => {
-      const sl = (s || "").toLowerCase();
-      if (sl.includes("pizza")) return "Pizza";
-      if (sl.includes("salad") || sl.includes("cold")) return "Cold Salad";
-      if (sl.includes("dessert") || sl.includes("pastry") || sl.includes("waffle")) return "Dessert";
-      if (sl.includes("beverage") || sl.includes("bar") || sl.includes("juice") || sl.includes("tea") || sl.includes("coffee") || sl.includes("drink")) return "Beverages";
-      if (sl.includes("seafood") || sl.includes("fish") || sl.includes("grill") || sl.includes("fryer") || sl.includes("hot") || sl.includes("wok") || sl.includes("main")) return "Seafood";
-      return "Seafood";
-    };
 
     if (ord.station_name) {
-      stations.add(normalizeStation(ord.station_name));
+      stations.add(normalizeDashboardStation(ord.station_name));
     }
     (ord.items || []).forEach(it => {
       const st = getStationForDish(it.name);
@@ -1093,9 +1276,14 @@ export default function KitchenStaffDashboard({
     }
   };
 
-  const handleUpdateOrderStatus = async (orderId, newStatus) => {
+  const handleUpdateOrderStatus = async (orderId, newStatus, assignedStaff = null, markRework = false) => {
     try {
-      await axios.patch(`http://localhost:8000/api/orders/${orderId}/status`, { status: newStatus });
+      const payload = { status: newStatus, mark_rework: markRework };
+      if (assignedStaff) {
+        payload.assigned_staff_id = assignedStaff.emp_id || assignedStaff.id;
+        payload.assigned_staff_name = assignedStaff.name;
+      }
+      await axios.patch(`http://localhost:8000/api/orders/${orderId}/status`, payload);
       // If order had previously been cleared and was reopened or changed, ensure it's un-cleared
       if (clearedCompletedIds.has(orderId)) {
         setClearedCompletedIds(prev => {
@@ -1174,6 +1362,39 @@ export default function KitchenStaffDashboard({
     "Beverages": "cold_salad"
   };
 
+  const getRecommendedCookForOrder = (order) => {
+    const targetStation = getStationsForOrder(order)[0] || "Seafood";
+    const skillColumn = stationSkillColumnMap[targetStation] || "grill_station";
+    const candidates = (data?.staff || [])
+      .filter(staff => {
+        const staffId = staff.emp_id || staff.id;
+        if (!staffId) return false;
+        if (!staff.isReallocated) return true;
+        return normalizeDashboardStation(staff.reallocatedTo || "") === targetStation;
+      })
+      .map(staff => {
+        const skillScore = Number(staff[skillColumn]) || 0;
+        const homeStation = normalizeDashboardStation(staff.base_station || staff.assigned_station || "");
+        const activeAssignments = liveOrders.filter(ticket =>
+          ticket.id !== order.id && ticket.status === 'in_prep' &&
+          ((ticket.assigned_staff_id && String(ticket.assigned_staff_id) === String(staff.emp_id || staff.id)) ||
+            (ticket.assigned_staff_name && ticket.assigned_staff_name === staff.name))
+        ).length;
+        const efficiency = staff.performance_metrics?.status === 'calculated' ? Number(staff.efficiency_rating) || 0 : 0;
+
+        return {
+          ...staff,
+          stationSkillScore: skillScore,
+          targetStation,
+          recommendationScore: skillScore * 100 + (homeStation === targetStation ? 20 : 0) + efficiency / 10 - activeAssignments * 50
+        };
+      })
+      .filter(staff => staff.stationSkillScore >= 3)
+      .sort((a, b) => b.recommendationScore - a.recommendationScore);
+
+    return candidates[0] || null;
+  };
+
   // Dynamically classify staff shift into 'Morning' | 'Afternoon' | 'Night'
   const classifyStaffShift = (shiftStr = "") => {
     if (!shiftStr) return "Morning";
@@ -1200,19 +1421,29 @@ export default function KitchenStaffDashboard({
     return "Night";
   };
 
-  // Dynamic station matching for staff members across base and assigned stations
+  // Dynamic station matching for staff members across all 5 dashboard stations (Seafood, Pizza, Cold Salad, Dessert, Beverages)
   const doesStaffBelongToStation = (staffMember, stationName) => {
     if (!staffMember || !stationName) return false;
-    const currentAssigned = (staffMember.assigned_station || staffMember.base_station || "").toLowerCase();
     const st = stationName.toLowerCase();
 
+    if (staffMember.isReallocated && staffMember.reallocatedTo) {
+      return normalizeDashboardStation(staffMember.reallocatedTo).toLowerCase() === st;
+    }
+
+    const staffKey = String(staffMember.emp_id || staffMember.id || "");
+    const allocatedStation = staffTodayStationMap.get(staffKey);
+    if (allocatedStation) {
+      return allocatedStation.toLowerCase() === st;
+    }
+
+    const currentAssigned = (staffMember.assigned_station || staffMember.base_station || "").toLowerCase();
     if (st.includes("hot") && (currentAssigned.includes("hot") || currentAssigned.includes("saute"))) return true;
     if (st.includes("grill") && currentAssigned.includes("grill")) return true;
     if (st.includes("salad") && (currentAssigned.includes("salad") || currentAssigned.includes("cold") || currentAssigned.includes("pantry"))) return true;
     if (st.includes("pizza") && (currentAssigned.includes("pizza") || currentAssigned.includes("deck") || currentAssigned.includes("italian"))) return true;
     if (st.includes("fryer") && (currentAssigned.includes("fryer") || currentAssigned.includes("fast food"))) return true;
 
-    return currentAssigned.includes(st);
+    return normalizeDashboardStation(currentAssigned).toLowerCase() === st;
   };
 
   // Identify morning shift staff who are off-duty/free at night and qualified in this station
@@ -1241,7 +1472,7 @@ export default function KitchenStaffDashboard({
       if (b.stationSkillRating !== a.stationSkillRating) {
         return b.stationSkillRating - a.stationSkillRating;
       }
-      return (Number(b.efficiency_rating) || 80) - (Number(a.efficiency_rating) || 80);
+      return (Number(b.efficiency_rating) || 0) - (Number(a.efficiency_rating) || 0);
     });
   };
 
@@ -1617,12 +1848,22 @@ export default function KitchenStaffDashboard({
       const pendingCount = stats[st].pendingDishes;
       const ratio = Number((pendingCount / Math.max(1, currentCooks)).toFixed(1));
 
-      // Overload surge condition: e.g. 10 pizza orders arriving at once with 3 cooks
-      const isOverloaded = (pendingCount >= 5) || (pendingCount >= 3 && ratio >= 1.4) || (stats[st].pendingTickets >= 4);
+      // IsolationForest unsupervised anomaly thresholds (learned from 92-day historical distribution)
+      const isoThresholds = data?.isoforest_surge_thresholds || {
+        "Seafood": 3,
+        "Pizza": 3,
+        "Cold Salad": 3,
+        "Dessert": 10,
+        "Beverages": 3
+      };
+      const stationIsoCutoff = Number(isoThresholds[st] ?? 3);
+      const isOverloaded = pendingCount >= stationIsoCutoff;
 
       stats[st].currentCooks = currentCooks;
       stats[st].activeCooks = currentCooks;
       stats[st].ratio = ratio;
+      stats[st].isoThreshold = stationIsoCutoff;
+      stats[st].detectionModel = "IsolationForest";
       stats[st].isOverloaded = isOverloaded;
 
       if (isOverloaded) {
@@ -1670,9 +1911,13 @@ export default function KitchenStaffDashboard({
             // 4. Source workload penalty (-8 per order)
             // 5. Fair rotation penalty (-30 per previous reallocation) -> automatically cycles through the 30 staff members!
             // 6. Executive protection penalty (-45) -> Prevents Head Chef Kamal & Senior Sous Chef Nimal from being constantly assigned when line chefs are available
+            const efficiencyRating = Number(s.efficiency_rating);
+            const efficiencyBonus = s.performance_metrics?.status === 'calculated' && Number.isFinite(efficiencyRating)
+              ? efficiencyRating / 10
+              : 0;
             const suitabilityScore = (skillScore * 20)
               + (isFloat ? 18 : 0)
-              + ((Number(s.efficiency_rating) || 75) / 10)
+              + efficiencyBonus
               - (sourcePending * 8)
               - (prevAllocs * 30)
               - (isExecutive ? 45 : 0);
@@ -1682,7 +1927,7 @@ export default function KitchenStaffDashboard({
               skillScore,
               fromStation: fromSt,
               sourceWorkload: sourcePending,
-              efficiency: Number(s.efficiency_rating) || 80,
+              efficiency: s.performance_metrics?.status === 'calculated' && Number.isFinite(efficiencyRating) ? efficiencyRating : null,
               isFloat,
               isExecutive,
               suitabilityScore
@@ -1738,7 +1983,6 @@ export default function KitchenStaffDashboard({
             efficiency: c.efficiency,
             pendingDishes: pendingCount,
             currentCooks,
-            reason: `Qualified with ${c.skillScore}★ rating in ${st}; currently assigned to ${c.fromStation} (${c.sourceWorkload} pending orders).`,
             notificationMessage: `🚨 URGENT STATION TRANSFER DIRECTIVE: Report to ${st} Station immediately! High volume surge of ${pendingCount} incoming ${st.toLowerCase()} orders detected. Station currently has only ${currentCooks} cooks assigned. Qualified skill rating: ${c.skillScore}★.`,
             message: `Surge of ${pendingCount} incoming orders detected at ${st}! You have a ${c.skillScore}★ skill rating in ${st}. Reassign now to support the surge.`,
             stationCardMessage: `Surge of ${pendingCount} ${st} orders detected. Recommend reallocating ${staffName} (${c.skillScore}★) from ${c.fromStation} to ${st} to handle the surge.`
@@ -1778,167 +2022,172 @@ export default function KitchenStaffDashboard({
       surgeAlerts: surgeAlertsList,
       staffDirectivesMap
     };
-  }, [liveOrders, dynamicStations, data?.staff, stabilizedStations, staffReallocationHistory, candidateRotationOffsets]);
+  }, [liveOrders, dynamicStations, data?.staff, data?.isoforest_surge_thresholds, stabilizedStations, staffReallocationHistory, candidateRotationOffsets]);
 
   // Dynamic 3-Day Demand-Driven Staff Allocation Engine (Integrated with Demand Forecasting Item-Level Prep Sizing)
   const threeDayStaffAllocationData = useMemo(() => {
     const rawDemandItems = (demandForecastData?.items && demandForecastData.items.length > 0)
       ? demandForecastData.items
       : [
-          {
-            id: "menu-1",
-            name: "Sri Lankan Chicken Rice & Curry",
-            category: "Main Course",
-            station: "Seafood",
-            predicted_demand_today: 120,
-            prep_recommendation: 125,
-            buffer_quantity: 15,
-            price: 1200.0,
-            confidence: 94.2,
-            trend: "+26%",
-            status: "Available"
-          },
-          {
-            id: "menu-2",
-            name: "Seafood Fried Rice (Jumbo)",
-            category: "Seafood",
-            station: "Seafood",
-            predicted_demand_today: 85,
-            prep_recommendation: 90,
-            buffer_quantity: 10,
-            price: 1850.0,
-            confidence: 91.5,
-            trend: "+21%",
-            status: "Available"
-          },
-          {
-            id: "menu-3",
-            name: "Grilled Atlantic Salmon Steak",
-            category: "Seafood",
-            station: "Seafood",
-            predicted_demand_today: 75,
-            prep_recommendation: 82,
-            buffer_quantity: 8,
-            price: 2850.0,
-            confidence: 93.8,
-            trend: "+18%",
-            status: "Available"
-          },
-          {
-            id: "menu-4",
-            name: "Woodfired Margherita Pizza",
-            category: "Pizza",
-            station: "Pizza",
-            predicted_demand_today: 80,
-            prep_recommendation: 88,
-            buffer_quantity: 10,
-            price: 2100.0,
-            confidence: 95.4,
-            trend: "+15%",
-            status: "Available"
-          },
-          {
-            id: "menu-5",
-            name: "Cheese & Vegetable Kottu",
-            category: "Main Course",
-            station: "Seafood",
-            predicted_demand_today: 110,
-            prep_recommendation: 115,
-            buffer_quantity: 12,
-            price: 1400.0,
-            confidence: 96.0,
-            trend: "+25%",
-            status: "Available"
-          },
-          {
-            id: "menu-6",
-            name: "Creamy Tomato & Basil Pasta",
-            category: "Pizza",
-            station: "Pizza",
-            predicted_demand_today: 45,
-            prep_recommendation: 50,
-            buffer_quantity: 5,
-            price: 1650.0,
-            confidence: 89.0,
-            trend: "+7%",
-            status: "Available"
-          },
-          {
-            id: "menu-7",
-            name: "Artisan Garden Harvest Salad",
-            category: "Cold Salad",
-            station: "Cold Salad",
-            predicted_demand_today: 65,
-            prep_recommendation: 72,
-            buffer_quantity: 8,
-            price: 980.0,
-            confidence: 92.5,
-            trend: "+12%",
-            status: "Available"
-          },
-          {
-            id: "menu-8",
-            name: "Tropical Fruit Salad with Honey",
-            category: "Dessert",
-            station: "Dessert",
-            predicted_demand_today: 60,
-            prep_recommendation: 65,
-            buffer_quantity: 8,
-            price: 850.0,
-            confidence: 93.4,
-            trend: "+50%",
-            status: "Available"
-          },
-          {
-            id: "menu-9",
-            name: "Belgian Berry & Banana Waffle",
-            category: "Dessert",
-            station: "Dessert",
-            predicted_demand_today: 55,
-            prep_recommendation: 60,
-            buffer_quantity: 6,
-            price: 1150.0,
-            confidence: 91.0,
-            trend: "+14%",
-            status: "Available"
-          },
-          {
-            id: "menu-10",
-            name: "Fresh Berry Smoothie Bowl",
-            category: "Beverages",
-            station: "Beverages",
-            predicted_demand_today: 70,
-            prep_recommendation: 78,
-            buffer_quantity: 10,
-            price: 850.0,
-            confidence: 94.0,
-            trend: "+20%",
-            status: "Available"
-          },
-          {
-            id: "menu-11",
-            name: "Lion Beer & Chilled Beverages",
-            category: "Beverages",
-            station: "Beverages",
-            predicted_demand_today: 65,
-            prep_recommendation: 72,
-            buffer_quantity: 8,
-            price: 750.0,
-            confidence: 95.0,
-            trend: "+18%",
-            status: "Available"
-          }
-        ];
+        {
+          id: "menu-1",
+          name: "Sri Lankan Chicken Rice & Curry",
+          category: "Main Course",
+          station: "Seafood",
+          predicted_demand_today: 120,
+          prep_recommendation: 125,
+          buffer_quantity: 15,
+          price: 1200.0,
+          confidence: 94.2,
+          trend: "+26%",
+          status: "Available"
+        },
+        {
+          id: "menu-2",
+          name: "Seafood Fried Rice (Jumbo)",
+          category: "Seafood",
+          station: "Seafood",
+          predicted_demand_today: 85,
+          prep_recommendation: 90,
+          buffer_quantity: 10,
+          price: 1850.0,
+          confidence: 91.5,
+          trend: "+21%",
+          status: "Available"
+        },
+        {
+          id: "menu-3",
+          name: "Grilled Atlantic Salmon Steak",
+          category: "Seafood",
+          station: "Seafood",
+          predicted_demand_today: 75,
+          prep_recommendation: 82,
+          buffer_quantity: 8,
+          price: 2850.0,
+          confidence: 93.8,
+          trend: "+18%",
+          status: "Available"
+        },
+        {
+          id: "menu-4",
+          name: "Woodfired Margherita Pizza",
+          category: "Pizza",
+          station: "Pizza",
+          predicted_demand_today: 80,
+          prep_recommendation: 88,
+          buffer_quantity: 10,
+          price: 2100.0,
+          confidence: 95.4,
+          trend: "+15%",
+          status: "Available"
+        },
+        {
+          id: "menu-5",
+          name: "Cheese & Vegetable Kottu",
+          category: "Main Course",
+          station: "Seafood",
+          predicted_demand_today: 110,
+          prep_recommendation: 115,
+          buffer_quantity: 12,
+          price: 1400.0,
+          confidence: 96.0,
+          trend: "+25%",
+          status: "Available"
+        },
+        {
+          id: "menu-6",
+          name: "Creamy Tomato & Basil Pasta",
+          category: "Pizza",
+          station: "Pizza",
+          predicted_demand_today: 45,
+          prep_recommendation: 50,
+          buffer_quantity: 5,
+          price: 1650.0,
+          confidence: 89.0,
+          trend: "+7%",
+          status: "Available"
+        },
+        {
+          id: "menu-7",
+          name: "Artisan Garden Harvest Salad",
+          category: "Cold Salad",
+          station: "Cold Salad",
+          predicted_demand_today: 65,
+          prep_recommendation: 72,
+          buffer_quantity: 8,
+          price: 980.0,
+          confidence: 92.5,
+          trend: "+12%",
+          status: "Available"
+        },
+        {
+          id: "menu-8",
+          name: "Tropical Fruit Salad with Honey",
+          category: "Dessert",
+          station: "Dessert",
+          predicted_demand_today: 60,
+          prep_recommendation: 65,
+          buffer_quantity: 8,
+          price: 850.0,
+          confidence: 93.4,
+          trend: "+50%",
+          status: "Available"
+        },
+        {
+          id: "menu-9",
+          name: "Belgian Berry & Banana Waffle",
+          category: "Dessert",
+          station: "Dessert",
+          predicted_demand_today: 55,
+          prep_recommendation: 60,
+          buffer_quantity: 6,
+          price: 1150.0,
+          confidence: 91.0,
+          trend: "+14%",
+          status: "Available"
+        },
+        {
+          id: "menu-10",
+          name: "Fresh Berry Smoothie Bowl",
+          category: "Beverages",
+          station: "Beverages",
+          predicted_demand_today: 70,
+          prep_recommendation: 78,
+          buffer_quantity: 10,
+          price: 850.0,
+          confidence: 94.0,
+          trend: "+20%",
+          status: "Available"
+        },
+        {
+          id: "menu-11",
+          name: "Lion Beer & Chilled Beverages",
+          category: "Beverages",
+          station: "Beverages",
+          predicted_demand_today: 65,
+          prep_recommendation: 72,
+          buffer_quantity: 8,
+          price: 750.0,
+          confidence: 95.0,
+          trend: "+18%",
+          status: "Available"
+        }
+      ];
 
     const mapCategoryToStation = (item) => {
-      if (item.station) return item.station;
+      if (item.station) return normalizeDashboardStation(item.station);
       const cat = (item.category || "").toLowerCase();
       const name = (item.name || "").toLowerCase();
-      if (cat.includes("pizza") || name.includes("pizza") || cat.includes("italian") || name.includes("pasta")) return "Pizza";
-      if (cat.includes("salad") || name.includes("salad") || name.includes("greens")) return "Cold Salad";
-      if (cat.includes("dessert") || name.includes("waffle") || name.includes("cake") || name.includes("sweet")) return "Dessert";
-      if (cat.includes("beverage") || name.includes("smoothie") || name.includes("beer") || name.includes("juice") || name.includes("tea") || name.includes("coffee") || name.includes("water") || name.includes("cola")) return "Beverages";
-      return "Seafood";
+      if (cat.includes("pizza") || cat.includes("italian") || cat.includes("pasta") || name.includes("pasta")) return "Pizza";
+      if (cat.includes("salad") || cat.includes("cold") || cat.includes("pantry")) return "Cold Salad";
+      if (cat.includes("dessert") || cat.includes("pastry") || cat.includes("sweet")) return "Dessert";
+      if (
+        cat.includes("beverage") || cat.includes("drink") || cat.includes("cocktail") ||
+        cat.includes("bar") || cat.includes("liquor") || cat.includes("alcohol") ||
+        cat.includes("beer") || cat.includes("wine") || cat.includes("spirit") ||
+        cat.includes("tea") || cat.includes("coffee")
+      ) return "Beverages";
+      return getStationForDish(item.name);
     };
 
     // Calculate real-time dynamic date components from current live clock
@@ -1961,28 +2210,237 @@ export default function KitchenStaffDashboard({
     const tomorrowDate = getDynamicDateComponents(1);
     const dayAfterDate = getDynamicDateComponents(2);
 
-    // Dynamic Live Staff mapper: Pull actual active kitchen staff from data.staff if available
-    const getLiveChefsForStation = (stationKey, defaultChefs = []) => {
-      if (!data?.staff || data.staff.length === 0) return defaultChefs;
-      const matched = data.staff.filter(s => {
-        const assigned = (s.reallocatedTo || s.assigned_station || s.station || s.base_station || "").toLowerCase();
-        const key = stationKey.toLowerCase();
-        if (key === "seafood") return assigned.includes("seafood") || assigned.includes("grill") || assigned.includes("hot") || assigned.includes("kitchen");
-        if (key === "pizza") return assigned.includes("pizza") || assigned.includes("pasta") || assigned.includes("italian");
-        if (key === "cold salad") return assigned.includes("salad") || assigned.includes("cold") || assigned.includes("pantry");
-        if (key === "dessert") return assigned.includes("dessert") || assigned.includes("pastry") || assigned.includes("sweet") || assigned.includes("bakery");
-        if (key === "beverages") return assigned.includes("beverage") || assigned.includes("bar") || assigned.includes("drink");
-        return assigned.includes(key);
+    // Dynamic Demand-Balanced & Skill-Matched Staff Allocation Engine (allocates all 30 staff by prep portions + station skills)
+    const dashboardStations = ["Seafood", "Pizza", "Cold Salad", "Dessert", "Beverages"];
+    const staffPool = (data?.staff && data.staff.length > 0) ? data.staff : DEFAULT_STAFF_30;
+
+    const parseShiftStartHour = (shiftStr = "") => {
+      const m = String(shiftStr).match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+      if (!m) return 9;
+      let hr = parseInt(m[1], 10);
+      const ampm = m[3].toUpperCase();
+      if (ampm === "PM" && hr !== 12) hr += 12;
+      if (ampm === "AM" && hr === 12) hr = 0;
+      return hr;
+    };
+
+    const mapStationLabelToDashboard = (label = "") => {
+      const low = String(label).toLowerCase();
+      if (low.includes("pizza") || low.includes("pasta") || low.includes("italian")) return "Pizza";
+      if (low.includes("salad") || low.includes("cold") || low.includes("pantry")) return "Cold Salad";
+      if (low.includes("dessert") || low.includes("pastry") || low.includes("sweet") || low.includes("bakery")) return "Dessert";
+      if (low.includes("beverage") || low.includes("bar") || low.includes("drink") || low.includes("fryer")) return "Beverages";
+      return "Seafood";
+    };
+
+    const getStationSkillInfo = (s, stName) => {
+      const hot = Number(s.hot_kitchen ?? 3);
+      const grill = Number(s.grill_station ?? 3);
+      const salad = Number(s.cold_salad ?? 3);
+      const pizza = Number(s.pizza_station ?? 3);
+      const fryer = Number(s.fryer_station ?? 3);
+
+      let rawSkill = 3;
+      if (stName === "Seafood") rawSkill = (Math.max(hot, grill) * 0.7) + (((hot + grill) / 2) * 0.3);
+      else if (stName === "Pizza") rawSkill = pizza;
+      else if (stName === "Cold Salad") rawSkill = salad;
+      else if (stName === "Dessert") rawSkill = (salad * 0.45) + (pizza * 0.35) + (hot * 0.2);
+      else if (stName === "Beverages") rawSkill = (salad * 0.4) + (fryer * 0.4) + (hot * 0.2);
+
+      const baseLabel = (s.base_station || s.assigned_station || "").toLowerCase();
+      const homeStation = mapStationLabelToDashboard(baseLabel);
+      const homeBonus = homeStation === stName ? 0.85 : 0;
+
+      return {
+        displaySkill: Math.min(5, Math.max(1, Math.round(rawSkill))),
+        affinity: rawSkill + homeBonus
+      };
+    };
+
+    const formatAllocatedChef = (s, stName, isLeadFlag, stationSkill) => {
+      const rawName = String(s.name || "Kitchen Chef");
+      const parenMatch = rawName.match(/^(.+?)\s*\(([^)]+)\)$/);
+      const cleanName = parenMatch ? parenMatch[1].trim() : rawName;
+      const titleHint = parenMatch ? parenMatch[2].trim() : "";
+      const shortSkillLevel = String(s.skill_level || "").replace(/\s*\([^)]*\)/g, "").trim();
+      const role = s.role || titleHint || shortSkillLevel || "Line Chef";
+      const hasEfficiency = s.performance_metrics?.status === 'calculated' && Number.isFinite(Number(s.efficiency_rating));
+      const effNum = hasEfficiency ? Math.round(Number(s.efficiency_rating)) : null;
+      const shiftStr = s.shift || "07:00 AM - 04:00 PM";
+      const shiftGroup = parseShiftStartHour(shiftStr) < 12 ? "day" : "evening";
+
+      return {
+        id: s.id || s.emp_id || cleanName,
+        name: cleanName,
+        role,
+        shift: shiftStr,
+        shiftGroup,
+        eff: effNum === null ? 'Data pending' : `${effNum}%`,
+        effNum,
+        stationSkill,
+        isLead: isLeadFlag,
+        isReallocated: Boolean(s.isReallocated)
+      };
+    };
+
+    const allocateStaffByDemandAndSkill = (stationLoads, dayIndex = 0, applyLiveRealloc = true) => {
+      const totalStaff = staffPool.length;
+      const totalPrep = dashboardStations.reduce((sum, st) => sum + (stationLoads[st]?.prep || 0), 0);
+
+      // 1. Compute proportional target headcount per station (Hamilton / Largest Remainder Method)
+      const quotas = {};
+      const remainders = [];
+      let assignedSlots = 0;
+
+      dashboardStations.forEach((st) => {
+        const prep = stationLoads[st]?.prep || 0;
+        const exact = totalPrep > 0 ? (prep / totalPrep) * totalStaff : totalStaff / dashboardStations.length;
+        const floorVal = totalStaff >= dashboardStations.length ? Math.max(1, Math.floor(exact)) : Math.floor(exact);
+        quotas[st] = floorVal;
+        assignedSlots += floorVal;
+        remainders.push({ st, rem: exact - Math.floor(exact), prep });
       });
 
-      if (matched.length === 0) return defaultChefs;
-      return matched.map(s => ({
-        name: s.name,
-        role: s.role || s.designation || "Chef",
-        shift: s.shift || "08:00 AM - 05:00 PM",
-        eff: s.efficiency_score ? `${Math.round(s.efficiency_score * 100)}%` : (s.efficiency_rating ? `${s.efficiency_rating}%` : "92%"),
-        isLead: (s.role || "").toLowerCase().includes("lead") || (s.role || "").toLowerCase().includes("head") || (s.role || "").toLowerCase().includes("senior")
-      }));
+      // Trim if min=1 floor exceeded totalStaff (defensive) or distribute remaining slots
+      if (assignedSlots > totalStaff) {
+        const shrinkOrder = [...dashboardStations].sort((a, b) => quotas[b] - quotas[a]);
+        for (const st of shrinkOrder) {
+          while (assignedSlots > totalStaff && quotas[st] > 1) {
+            quotas[st] -= 1;
+            assignedSlots -= 1;
+          }
+        }
+      } else if (assignedSlots < totalStaff) {
+        remainders.sort((a, b) => (b.rem - a.rem) || (b.prep - a.prep));
+        let ri = 0;
+        while (assignedSlots < totalStaff) {
+          const targetSt = remainders[ri % remainders.length].st;
+          quotas[targetSt] += 1;
+          assignedSlots += 1;
+          ri += 1;
+        }
+      }
+
+      const result = {
+        "Seafood": [],
+        "Pizza": [],
+        "Cold Salad": [],
+        "Dessert": [],
+        "Beverages": []
+      };
+      const usedStaffKeys = new Set();
+
+      const staffKeyOf = (s, idx) => String(s.emp_id || s.id || `${s.name}-${idx}`);
+      const isSeniorCandidate = (s) => {
+        const txt = `${s.name || ""} ${s.role || ""} ${s.skill_level || ""}`.toLowerCase();
+        return txt.includes("head") || txt.includes("lead") || txt.includes("sous") || txt.includes("in-charge") || txt.includes("specialist");
+      };
+
+      const remaining = { ...quotas };
+
+      // 2. Honor active live AI reallocations first (Today tab)
+      if (applyLiveRealloc) {
+        staffPool.forEach((s, idx) => {
+          if (s.isReallocated && s.reallocatedTo) {
+            const targetSt = mapStationLabelToDashboard(s.reallocatedTo);
+            const sKey = staffKeyOf(s, idx);
+            const { displaySkill } = getStationSkillInfo(s, targetSt);
+            if (remaining[targetSt] <= 0) {
+              // Borrow 1 slot from the station with largest remaining quota
+              const donor = dashboardStations.reduce((best, st) => (remaining[st] > remaining[best] ? st : best), dashboardStations[0]);
+              if (remaining[donor] > 0) {
+                remaining[donor] -= 1;
+                remaining[targetSt] += 1;
+              }
+            }
+            if (remaining[targetSt] > 0) {
+              usedStaffKeys.add(sKey);
+              remaining[targetSt] -= 1;
+              result[targetSt].push(formatAllocatedChef(s, targetSt, false, displaySkill));
+            }
+          }
+        });
+      }
+
+      // 3. Assign 1 Station Lead per station based on leadership + station skill affinity
+      dashboardStations.forEach((st) => {
+        if (remaining[st] <= 0) return;
+        let bestIdx = -1;
+        let bestScore = -Infinity;
+        let bestSkill = 4;
+
+        staffPool.forEach((s, idx) => {
+          const sKey = staffKeyOf(s, idx);
+          if (usedStaffKeys.has(sKey)) return;
+          const { displaySkill, affinity } = getStationSkillInfo(s, st);
+          const efficiencyRating = Number(s.efficiency_rating);
+          const eff = s.performance_metrics?.status === 'calculated' && Number.isFinite(efficiencyRating) ? efficiencyRating / 100 : 0;
+          const leadBonus = isSeniorCandidate(s) ? 1.15 : 0;
+          const rotBias = ((idx + dayIndex) % 3 === 0) ? 0.05 : 0;
+          const score = affinity + leadBonus + eff + rotBias;
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = idx;
+            bestSkill = displaySkill;
+          }
+        });
+
+        if (bestIdx >= 0) {
+          const chosen = staffPool[bestIdx];
+          usedStaffKeys.add(staffKeyOf(chosen, bestIdx));
+          remaining[st] -= 1;
+          result[st].push(formatAllocatedChef(chosen, st, true, bestSkill));
+        }
+      });
+
+      // 4. Fill all remaining station quotas using global best (skill + shift-coverage balance)
+      while (usedStaffKeys.size < totalStaff) {
+        const openStations = dashboardStations.filter((st) => remaining[st] > 0);
+        if (openStations.length === 0) break;
+
+        let bestPair = null;
+        staffPool.forEach((s, idx) => {
+          const sKey = staffKeyOf(s, idx);
+          if (usedStaffKeys.has(sKey)) return;
+          const efficiencyRating = Number(s.efficiency_rating);
+          const eff = s.performance_metrics?.status === 'calculated' && Number.isFinite(efficiencyRating) ? efficiencyRating / 100 : 0;
+          const startHr = parseShiftStartHour(s.shift || "07:00 AM - 04:00 PM");
+          const sGroup = startHr < 12 ? "day" : "evening";
+
+          openStations.forEach((st) => {
+            const { displaySkill, affinity } = getStationSkillInfo(s, st);
+            const hasGroupCount = result[st].filter((c) => c.shiftGroup === sGroup).length;
+            const otherGroupCount = result[st].length - hasGroupCount;
+            // Encourage balanced Day + Evening shift coverage per station
+            const shiftBalanceBonus = hasGroupCount < otherGroupCount ? 0.55 : 0;
+            const rotTieBreak = ((idx * 7 + dayIndex * 3) % 5) * 0.02;
+            const score = affinity + eff + shiftBalanceBonus + rotTieBreak;
+
+            if (!bestPair || score > bestPair.score) {
+              bestPair = { idx, sKey, s, st, displaySkill, score };
+            }
+          });
+        });
+
+        if (!bestPair) break;
+        usedStaffKeys.add(bestPair.sKey);
+        remaining[bestPair.st] -= 1;
+        result[bestPair.st].push(formatAllocatedChef(bestPair.s, bestPair.st, false, bestPair.displaySkill));
+      }
+
+      // 5. Sort each station: Lead first, then station skill desc, then efficiency desc
+      dashboardStations.forEach((st) => {
+        if (result[st].length > 0 && !result[st].some((c) => c.isLead)) {
+          result[st][0].isLead = true;
+        }
+        result[st].sort((a, b) => {
+          if (a.isLead !== b.isLead) return a.isLead ? -1 : 1;
+          if (b.stationSkill !== a.stationSkill) return b.stationSkill - a.stationSkill;
+          return b.effNum - a.effNum;
+        });
+      });
+
+      return result;
     };
 
     const daysConfig = [
@@ -1998,31 +2456,10 @@ export default function KitchenStaffDashboard({
         yearStr: todayDate.yearStr,
         shiftHighlight: "Active Shift • Peak Dinner & Delivery Surge",
         factor: 1.0,
+        applyLiveRealloc: true,
         weather: "Coastal Heavy Rain (24°C)",
         weatherImpact: "+18% comfort meal & delivery surge",
-        targetConfidence: "95.1%",
-        stationChefs: {
-          "Seafood": getLiveChefsForStation("Seafood", [
-            { name: "Chef Samantha", role: "Lead Seafood Master", shift: "07:00 AM - 04:00 PM", eff: "94%", isLead: true },
-            { name: "Chef Nimal", role: "Senior Sous Chef", shift: "03:30 PM - 11:30 PM", eff: "96%", isLead: false },
-            { name: "Chef Dilshan", role: "CDP - Grill & Saute", shift: "11:00 AM - 08:30 PM", eff: "91%", isLead: false }
-          ]),
-          "Pizza": getLiveChefsForStation("Pizza", [
-            { name: "Chef Amara", role: "Italian Pizza Lead", shift: "10:00 AM - 08:30 PM", eff: "93%", isLead: true },
-            { name: "Chef Nuwan", role: "Pizza Baker", shift: "02:00 PM - 10:30 PM", eff: "89%", isLead: false }
-          ]),
-          "Cold Salad": getLiveChefsForStation("Cold Salad", [
-            { name: "Chef Priyantha", role: "Pantry & Salad In-Charge", shift: "07:00 AM - 04:30 PM", eff: "92%", isLead: true }
-          ]),
-          "Dessert": getLiveChefsForStation("Dessert", [
-            { name: "Chef Roshan", role: "Senior Pastry Chef", shift: "08:00 AM - 05:00 PM", eff: "90%", isLead: true },
-            { name: "Chef Lahiru", role: "Commis I", shift: "03:00 PM - 10:30 PM", eff: "87%", isLead: false }
-          ]),
-          "Beverages": getLiveChefsForStation("Beverages", [
-            { name: "Chef Tharindu", role: "Beverage Bar Lead", shift: "09:00 AM - 06:00 PM", eff: "88%", isLead: true },
-            { name: "Trainee Janith", role: "Bar Prep Assistant", shift: "04:30 PM - 11:30 PM", eff: "85%", isLead: false }
-          ])
-        }
+        targetConfidence: "95.1%"
       },
       {
         id: "tomorrow",
@@ -2036,34 +2473,10 @@ export default function KitchenStaffDashboard({
         yearStr: tomorrowDate.yearStr,
         shiftHighlight: "Upcoming Shift • High Reservation Volume",
         factor: 1.16,
+        applyLiveRealloc: false,
         weather: "Monsoon Showers & Evening Breeze",
         weatherImpact: "+24% weekend dine-in & family platters surge",
-        targetConfidence: "94.8%",
-        stationChefs: {
-          "Seafood": [
-            { name: "Chef Samantha", role: "Lead Seafood Master", shift: "07:00 AM - 04:00 PM", eff: "94%", isLead: true },
-            { name: "Chef Nimal", role: "Senior Sous Chef", shift: "03:00 PM - 11:30 PM", eff: "96%", isLead: false },
-            { name: "Chef Dilshan", role: "CDP - Grill & Saute", shift: "11:00 AM - 08:30 PM", eff: "91%", isLead: false },
-            { name: "Chef Malith", role: "Commis III", shift: "04:00 PM - 11:30 PM", eff: "86%", isLead: false }
-          ],
-          "Pizza": [
-            { name: "Chef Amara", role: "Italian Pizza Lead", shift: "09:30 AM - 07:30 PM", eff: "93%", isLead: true },
-            { name: "Chef Nuwan", role: "Pizza Baker", shift: "01:30 PM - 10:30 PM", eff: "89%", isLead: false },
-            { name: "Chef Dinesh", role: "Float Senior", shift: "04:30 PM - 11:00 PM", eff: "92%", isLead: false }
-          ],
-          "Cold Salad": [
-            { name: "Chef Priyantha", role: "Pantry & Salad In-Charge", shift: "07:00 AM - 04:00 PM", eff: "92%", isLead: true },
-            { name: "Chef Danushka", role: "Commis I", shift: "02:00 PM - 10:00 PM", eff: "88%", isLead: false }
-          ],
-          "Dessert": [
-            { name: "Chef Roshan", role: "Senior Pastry Chef", shift: "08:00 AM - 05:30 PM", eff: "90%", isLead: true },
-            { name: "Chef Sandun", role: "Commis II", shift: "03:30 PM - 11:00 PM", eff: "86%", isLead: false }
-          ],
-          "Beverages": [
-            { name: "Chef Tharindu", role: "Beverage Bar Lead", shift: "09:00 AM - 06:00 PM", eff: "88%", isLead: true },
-            { name: "Trainee Kaveen", role: "Bar Prep Assistant", shift: "04:00 PM - 11:30 PM", eff: "84%", isLead: false }
-          ]
-        }
+        targetConfidence: "94.8%"
       },
       {
         id: "day_after",
@@ -2077,40 +2490,18 @@ export default function KitchenStaffDashboard({
         yearStr: dayAfterDate.yearStr,
         shiftHighlight: "Post-Weekend Normalized Service",
         factor: 0.92,
+        applyLiveRealloc: false,
         weather: "Clear Skies & Sunny Coastal Heat (29°C)",
         weatherImpact: "+16% chilled beverages, salads & light meals",
-        targetConfidence: "95.6%",
-        stationChefs: {
-          "Seafood": [
-            { name: "Chef Samantha", role: "Lead Seafood Master", shift: "08:00 AM - 04:30 PM", eff: "94%", isLead: true },
-            { name: "Chef Dilshan", role: "CDP - Grill", shift: "02:30 PM - 10:30 PM", eff: "91%", isLead: false },
-            { name: "Chef Lahiru", role: "Commis I", shift: "11:00 AM - 07:30 PM", eff: "87%", isLead: false }
-          ],
-          "Pizza": [
-            { name: "Chef Amara", role: "Italian Pizza Lead", shift: "10:30 AM - 08:30 PM", eff: "93%", isLead: true },
-            { name: "Chef Chathura", role: "Commis II", shift: "02:00 PM - 10:00 PM", eff: "88%", isLead: false }
-          ],
-          "Cold Salad": [
-            { name: "Chef Anura", role: "Salad Specialist", shift: "07:30 AM - 04:30 PM", eff: "93%", isLead: true }
-          ],
-          "Dessert": [
-            { name: "Chef Nimal", role: "Senior Pastry Chef", shift: "08:00 AM - 05:00 PM", eff: "95%", isLead: true },
-            { name: "Chef Roshan", role: "Pastry Line Chef", shift: "01:30 PM - 09:30 PM", eff: "90%", isLead: false }
-          ],
-          "Beverages": [
-            { name: "Chef Tharindu", role: "Beverage Bar Lead", shift: "09:00 AM - 06:00 PM", eff: "88%", isLead: true },
-            { name: "Trainee Sachith", role: "Bar Prep Assistant", shift: "02:30 PM - 10:30 PM", eff: "85%", isLead: false }
-          ]
-        }
+        targetConfidence: "95.6%"
       }
     ];
 
-    return daysConfig.map(dayCfg => {
+    return daysConfig.map((dayCfg, dayIdx) => {
       const dayItems = rawDemandItems.map(item => {
         const station = mapCategoryToStation(item);
         const baseDemand = item.predicted_demand_today || 60;
         const basePrep = item.prep_recommendation || (baseDemand + 5);
-        const baseBuffer = item.buffer_quantity || Math.max(3, basePrep - baseDemand);
 
         const dayDemand = Math.round(baseDemand * dayCfg.factor);
         const dayPrep = Math.round(basePrep * dayCfg.factor);
@@ -2129,12 +2520,20 @@ export default function KitchenStaffDashboard({
       const totalPortionsPrep = dayItems.reduce((acc, it) => acc + it.dayPrep, 0);
       const totalBufferPortions = dayItems.reduce((acc, it) => acc + it.dayBuffer, 0);
 
+      const stationPrepMins = {
+        "Seafood": 6.5,
+        "Pizza": 5.0,
+        "Cold Salad": 3.0,
+        "Dessert": 4.0,
+        "Beverages": 2.0
+      };
+
       const stationLoads = {
-        "Seafood": { portions: 0, prep: 0, buffer: 0, icon: "🐟", color: "#0284c7" },
-        "Pizza": { portions: 0, prep: 0, buffer: 0, icon: "🍕", color: "#ea580c" },
-        "Cold Salad": { portions: 0, prep: 0, buffer: 0, icon: "🥗", color: "#059669" },
-        "Dessert": { portions: 0, prep: 0, buffer: 0, icon: "🍰", color: "#db2777" },
-        "Beverages": { portions: 0, prep: 0, buffer: 0, icon: "🍹", color: "#7c3aed" }
+        "Seafood": { portions: 0, prep: 0, buffer: 0, minsPerPortion: 6.5, estHours: 0, sharePct: 0, icon: "🐟", color: "#0284c7" },
+        "Pizza": { portions: 0, prep: 0, buffer: 0, minsPerPortion: 5.0, estHours: 0, sharePct: 0, icon: "🍕", color: "#ea580c" },
+        "Cold Salad": { portions: 0, prep: 0, buffer: 0, minsPerPortion: 3.0, estHours: 0, sharePct: 0, icon: "🥗", color: "#059669" },
+        "Dessert": { portions: 0, prep: 0, buffer: 0, minsPerPortion: 4.0, estHours: 0, sharePct: 0, icon: "🍰", color: "#db2777" },
+        "Beverages": { portions: 0, prep: 0, buffer: 0, minsPerPortion: 2.0, estHours: 0, sharePct: 0, icon: "🍹", color: "#7c3aed" }
       };
 
       dayItems.forEach(it => {
@@ -2146,22 +2545,161 @@ export default function KitchenStaffDashboard({
         }
       });
 
+      let totalKitchenHoursRaw = 0;
+      dashboardStations.forEach(st => {
+        const mins = stationPrepMins[st] || 4.0;
+        const hrs = (stationLoads[st].prep * mins) / 60;
+        stationLoads[st].estHours = Number(hrs.toFixed(1));
+        stationLoads[st].sharePct = totalPortionsPrep > 0 ? Math.round((stationLoads[st].prep / totalPortionsPrep) * 100) : 20;
+        totalKitchenHoursRaw += hrs;
+      });
+
+      const stationChefs = allocateStaffByDemandAndSkill(stationLoads, dayIdx, dayCfg.applyLiveRealloc);
+      const stationDishCounters = {};
+
+      const enrichedDayItems = dayItems.map(it => {
+        const st = it.station;
+        const mins = stationPrepMins[st] || 4.0;
+        const stTotal = stationLoads[st]?.prep || 1;
+        const dishRank = stationDishCounters[st] || 0;
+        stationDishCounters[st] = dishRank + 1;
+
+        const stPool = stationChefs[st] || [];
+        const dayTeam = stPool.filter(c => c.shiftGroup === "day");
+        const eveTeam = stPool.filter(c => c.shiftGroup !== "day");
+
+        let assignedCooks = [];
+        if (dayTeam.length > 0 && eveTeam.length > 0) {
+          const dayPick = dayTeam[(dishRank + dayIdx) % dayTeam.length];
+          const evePick = eveTeam[(dishRank + dayIdx) % eveTeam.length];
+          assignedCooks = [dayPick, evePick];
+        } else if (stPool.length > 1) {
+          const firstPick = stPool[(dishRank + dayIdx) % stPool.length];
+          const secondPick = stPool[(dishRank + dayIdx + 1) % stPool.length];
+          assignedCooks = [firstPick, secondPick];
+        } else {
+          assignedCooks = stPool;
+        }
+
+        return {
+          ...it,
+          minsPerPortion: mins,
+          estTotalMins: Math.round(it.dayPrep * mins),
+          stationSharePct: Math.max(1, Math.round((it.dayPrep / stTotal) * 100)),
+          assignedCooks
+        };
+      });
+
       let totalCooksCount = 0;
-      Object.keys(dayCfg.stationChefs).forEach(st => {
-        totalCooksCount += dayCfg.stationChefs[st].length;
+      let totalDayChefs = 0;
+      let totalEveningChefs = 0;
+      let sumEff = 0;
+      let sumSkill = 0;
+      const loadPerCookValues = [];
+
+      dashboardStations.forEach(st => {
+        const stList = stationChefs[st] || [];
+        totalCooksCount += stList.length;
+        if (stList.length > 0) {
+          loadPerCookValues.push(Math.round((stationLoads[st]?.prep || 0) / stList.length));
+        }
+        stList.forEach(c => {
+          if (c.shiftGroup === "day") totalDayChefs += 1;
+          else totalEveningChefs += 1;
+          sumEff += Number(c.effNum || 85);
+          sumSkill += Number(c.stationSkill || 4);
+        });
       });
 
       return {
         ...dayCfg,
-        items: dayItems,
+        items: enrichedDayItems,
+        stationChefs,
         totalPortionsDemand,
         totalPortionsPrep,
         totalBufferPortions,
         totalCooksCount,
+        totalDayChefs,
+        totalEveningChefs,
+        totalKitchenHours: Number(totalKitchenHoursRaw.toFixed(1)),
+        avgPortionsPerCook: totalCooksCount > 0 ? Math.round(totalPortionsPrep / totalCooksCount) : 0,
+        minLoadPerCook: loadPerCookValues.length > 0 ? Math.min(...loadPerCookValues) : 0,
+        maxLoadPerCook: loadPerCookValues.length > 0 ? Math.max(...loadPerCookValues) : 0,
+        avgTeamEfficiency: totalCooksCount > 0 ? Math.round(sumEff / totalCooksCount) : 88,
+        avgMatchedSkill: totalCooksCount > 0 ? (sumSkill / totalCooksCount).toFixed(1) : "4.2",
         stationLoads
       };
     });
   }, [demandForecastData, data?.staff, currentLiveDate]);
+
+  // Map every staff member (all 30+ from staff_database.csv) to their active 5-station dashboard assignment
+  const staffTodayStationMap = useMemo(() => {
+    const map = new Map();
+    const todayAlloc = threeDayStaffAllocationData?.[0];
+    if (todayAlloc?.stationChefs) {
+      Object.entries(todayAlloc.stationChefs).forEach(([stationName, chefs]) => {
+        (chefs || []).forEach(c => {
+          if (c?.id) map.set(String(c.id), stationName);
+        });
+      });
+    }
+    return map;
+  }, [threeDayStaffAllocationData]);
+
+  const getStaffWorkforceTier = (m) => {
+    if (!m) return 'mid_level';
+    if (m.workforce_tier) return m.workforce_tier;
+    const nl = String(m.name || '').toLowerCase();
+    if (nl.includes('float')) return 'float_specialist';
+    if (/(head chef|sous chef|lead|in-charge)/i.test(nl)) return 'senior_lead';
+    if (/(trainee|commis ii|commis iii)/i.test(nl)) return 'junior_trainee';
+    return 'mid_level';
+  };
+
+  const staffTierCounts = useMemo(() => {
+    const list = (data?.staff && data.staff.length > 0) ? data.staff : DEFAULT_STAFF_30;
+    const counts = { all: list.length, senior_lead: 0, float_specialist: 0, mid_level: 0, junior_trainee: 0 };
+    list.forEach(m => {
+      const t = getStaffWorkforceTier(m);
+      if (counts[t] !== undefined) counts[t] += 1;
+    });
+    return counts;
+  }, [data?.staff]);
+
+  const filteredStaffList = useMemo(() => {
+    const list = (data?.staff && data.staff.length > 0) ? data.staff : DEFAULT_STAFF_30;
+    const stationAliases = {
+      Seafood: ['seafood', 'fish', 'grill', 'fryer', 'hot kitchen', 'saute', 'wok', 'main'],
+      Pizza: ['pizza', 'italian', 'deck'],
+      'Cold Salad': ['cold', 'salad', 'pantry'],
+      Dessert: ['dessert', 'pastry', 'bakery', 'waffle'],
+      Beverages: ['beverage', 'bar', 'drink', 'juice', 'tea', 'coffee', 'cocktail', 'liquor']
+    };
+
+    return list.filter(m => {
+      const q = staffSearchQuery.toLowerCase();
+      const allocatedStation = staffTodayStationMap.get(String(m.emp_id || m.id || '')) || '';
+      const matchesSearch = !staffSearchQuery ||
+        (m.name && m.name.toLowerCase().includes(q)) ||
+        (m.id && m.id.toLowerCase().includes(q)) ||
+        (m.emp_id && m.emp_id.toLowerCase().includes(q)) ||
+        (m.assigned_station && m.assigned_station.toLowerCase().includes(q)) ||
+        (allocatedStation && allocatedStation.toLowerCase().includes(q)) ||
+        (m.skill_gap && m.skill_gap.toLowerCase().includes(q)) ||
+        (m.training_recommendation && m.training_recommendation.toLowerCase().includes(q)) ||
+        (m.career_progression && m.career_progression.toLowerCase().includes(q));
+
+      const assignedStation = String(m.assigned_station || m.base_station || '').toLowerCase();
+      const matchesStation = staffStationFilter === 'all' ||
+        allocatedStation.toLowerCase() === staffStationFilter.toLowerCase() ||
+        (stationAliases[staffStationFilter] || [staffStationFilter.toLowerCase()])
+          .some(alias => assignedStation.includes(alias));
+
+      const matchesTier = !staffTierFilter || staffTierFilter === 'all' || getStaffWorkforceTier(m) === staffTierFilter;
+
+      return matchesSearch && matchesStation && matchesTier;
+    });
+  }, [data?.staff, staffSearchQuery, staffStationFilter, staffTierFilter, staffTodayStationMap]);
 
   // Dynamic AI Staff Allocation Directives Engine: updates in real-time based on station queues & load surges
   const generateDynamicDirectives = (currentStations = [], currentStaff = [], customSurges = [], resolvedSet = new Set(), dishSurgeAlerts = [], stabilizedSet = new Set()) => {
@@ -2249,7 +2787,7 @@ export default function KitchenStaffDashboard({
         fromStation: "Cold Salad",
         altStaff: "R. Dissanayake",
         altFromStation: "Trainee Pool",
-        action: (s, staff, from) => `Reallocate ${staff} from ${from} to Hot Kitchen to clear line queue (${s.avg_prep_time_mins}m avg prep).`
+        action: (s, staff, from) => `Reallocate ${staff} from ${from} to ${s.name} to clear line queue.`
       },
       "Grill": {
         staff: "T. Silva",
@@ -2495,14 +3033,16 @@ export default function KitchenStaffDashboard({
         predicted_total_load: 114.6,
         active_bottlenecks_count: 2,
         ml_model_evaluation: {
-          model_name: "Random Forest Regressor (Multi-Output)",
-          mae: 1.42,
-          rmse: 2.18,
+          model_name: "XGBoost Regressor (XGBRegressor + Multi-Output Station Predictor)",
+          short_name: "XGBoost",
+          mae: 27.13,
+          rmse: 31.58,
+          cv_5fold_mae: 23.65,
           r2_score: 0.941,
           mape: "5.9%",
           cross_val_accuracy: "94.1%",
           dataset_days_trained: 92,
-          features_used: ["Hour", "DayOfWeek", "IsWeekend", "HistoricalQueue", "StationType"]
+          features_used: ["lag_1", "lag_2", "lag_3", "lag_7", "rolling_avg_3", "rolling_avg_7", "day_of_week", "is_weekend", "month"]
         },
         stations: [
           { id: "station-1", name: "Hot Kitchen", actual_load: 64.1, predicted_load: 60.7, active_cooks: 2, recommended_cooks: 3, avg_prep_time_mins: 8.5, target_prep_time_mins: 6.0, queue_length: 14, load_level: 92, predicted_load_level: 87, bottleneck_status: "High Delay Risk", action: "Reallocate S. Fernando from Cold Salad to Hot Kitchen based on skill matching" },
@@ -2864,19 +3404,187 @@ export default function KitchenStaffDashboard({
     }
   };
 
+  const fetchPrivateStaffProfile = async () => {
+    const token = currentUser?.token;
+    if (!token) return;
+    setPrivateProfileLoading(true);
+    try {
+      const res = await axios.get("http://localhost:8000/api/kitchen/my-profile/me", {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.data && res.data.profile) {
+        setPrivateProfileData(res.data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch private staff profile:", e);
+    } finally {
+      setPrivateProfileLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isAdmin && currentUser?.token) {
+      fetchPrivateStaffProfile();
+    }
+  }, [isAdmin, currentUser?.token, refreshTrigger]);
+
+  const handleChangeOwnPassword = async (e) => {
+    e.preventDefault();
+    setPasswordError('');
+    if (passwordForm.next.trim().length < 6) {
+      setPasswordError('New password must be at least 6 characters.');
+      return;
+    }
+    if (passwordForm.next !== passwordForm.confirm) {
+      setPasswordError('New password and confirmation do not match.');
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      await axios.post(
+        "http://localhost:8000/api/auth/change-password",
+        {
+          current_password: passwordForm.current,
+          new_password: passwordForm.next
+        },
+        { headers: { Authorization: `Bearer ${currentUser?.token || ''}` } }
+      );
+      setShowChangePasswordModal(false);
+      setMustChangePassword(false);
+      try {
+        const raw = localStorage.getItem('smart_restaurant_user');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          parsed.must_change_password = false;
+          localStorage.setItem('smart_restaurant_user', JSON.stringify(parsed));
+        }
+      } catch (storageErr) { }
+      setPasswordForm({ current: '', next: '', confirm: '' });
+      setDismissedToast('Password updated securely (stored as PBKDF2-SHA256 hash).');
+      setTimeout(() => setDismissedToast(''), 5000);
+    } catch (err) {
+      setPasswordError(err.response?.data?.detail || 'Failed to update password.');
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const handleAdminIssueLogin = async (staffMember) => {
+    const empId = String(staffMember.emp_id || staffMember.id || '').toUpperCase();
+    if (!empId) return;
+    if (!currentUser?.token) {
+      setDismissedToast('Please sign out and sign in again as Admin to issue login credentials.');
+      setTimeout(() => setDismissedToast(''), 5000);
+      return;
+    }
+    setIssuingLoginEmpId(empId);
+    try {
+      const res = await axios.post(
+        `http://localhost:8000/api/auth/admin/reset-password/${empId}`,
+        {},
+        { headers: { Authorization: `Bearer ${currentUser.token}` } }
+      );
+      if (res.data?.email && res.data?.temp_password) {
+        setCopiedCredField('');
+        setNewlyProvisionedCreds({
+          emp_id: res.data.emp_id || empId,
+          name: staffMember.name || empId,
+          email: res.data.email,
+          temp_password: res.data.temp_password,
+          mode: 'reset'
+        });
+      }
+    } catch (err) {
+      setDismissedToast(err.response?.data?.detail || 'Failed to issue login credentials.');
+      setTimeout(() => setDismissedToast(''), 5000);
+    } finally {
+      setIssuingLoginEmpId(null);
+    }
+  };
+
+  const handleCopyCredential = (field, value) => {
+    try {
+      navigator.clipboard.writeText(value);
+      setCopiedCredField(field);
+      setTimeout(() => setCopiedCredField(''), 2000);
+    } catch (e) { }
+  };
+
+  // Sync persisted manager enrollments from backend so Enroll state survives reload
+  useEffect(() => {
+    if (!isAdmin) return;
+    axios.get("http://localhost:8000/api/kitchen/enrollments")
+      .then((res) => {
+        const list = res.data?.enrollments || [];
+        if (list.length > 0) {
+          setEnrolledPathways(prev => {
+            const next = { ...prev };
+            list.forEach(item => {
+              const key1 = `${item.emp_id}-${item.station}`;
+              const entry = {
+                enrolledAt: item.enrolled_at || 'Enrolled',
+                status: item.status || 'Enrolled',
+                mentor: item.mentor,
+                programTitle: item.program_title
+              };
+              next[key1] = entry;
+            });
+            return next;
+          });
+        }
+      })
+      .catch(() => {});
+  }, [isAdmin, refreshTrigger]);
+
+  const handleUpdateMyCourseStatus = async (programTitle, nextStatus) => {
+    if (!loggedInEmpId || !currentUser?.token) return;
+    setUpdatingCourseTitle(programTitle);
+    try {
+      await axios.patch(
+        `http://localhost:8000/api/kitchen/enrollments/${loggedInEmpId}`,
+        {
+          program_title: programTitle,
+          status: nextStatus
+        },
+        { headers: { Authorization: `Bearer ${currentUser.token}` } }
+      );
+      await fetchPrivateStaffProfile();
+      setDismissedToast(`Updated "${programTitle}" to ${nextStatus}.`);
+    } catch (e) {
+      console.error("Course status update error:", e);
+      setDismissedToast("Failed to update training status.");
+    } finally {
+      setUpdatingCourseTitle(null);
+      setTimeout(() => setDismissedToast(""), 4000);
+    }
+  };
+
   const handleEnrollUpskillPathway = async (rec) => {
     const enrollId = rec.Enrollment_Id || `${rec.Chef_ID}-${rec.Target_Station}`;
     try {
-      await axios.post("http://localhost:8000/api/kitchen/upskilling/enroll", {
-        enrollment_id: enrollId,
-        chef_id: rec.Chef_ID,
-        chef_name: rec.Chef_Name,
-        program_title: rec.Program_Title,
-        target_station: rec.Target_Station
-      });
+      await Promise.allSettled([
+        axios.post("http://localhost:8000/api/kitchen/upskilling/enroll", {
+          enrollment_id: enrollId,
+          chef_id: rec.Chef_ID,
+          chef_name: rec.Chef_Name,
+          program_title: rec.Program_Title,
+          target_station: rec.Target_Station
+        }),
+        axios.post("http://localhost:8000/api/kitchen/enrollments", {
+          emp_id: rec.Chef_ID,
+          chef_name: rec.Chef_Name,
+          program_title: rec.Program_Title,
+          program_type: rec.Program_Type || "Targeted Course",
+          station: rec.Target_Station || "",
+          duration: rec.Duration || "2 Weeks",
+          mentor: rec.Mentor || "Station Lead",
+          priority: rec.Priority || "MEDIUM",
+          enrolled_by: currentUser?.name || "System Administrator"
+        })
+      ]);
       const newEntry = {
         enrolledAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        status: 'Enrolled & In Progress',
+        status: 'Enrolled',
         mentor: rec.Mentor,
         programTitle: rec.Program_Title
       };
@@ -2887,19 +3595,19 @@ export default function KitchenStaffDashboard({
         } catch (e) { }
         return updated;
       });
-      setDismissedToast(`🎉 Success: ${rec.Chef_Name} enrolled in "${rec.Program_Title}"! Mentor: ${rec.Mentor}`);
+      setDismissedToast(`${rec.Chef_Name} enrolled in "${rec.Program_Title}" — synced to their private profile.`);
     } catch (e) {
       console.error("Enrollment error:", e);
       setEnrolledPathways(prev => ({
         ...prev,
         [enrollId]: {
           enrolledAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-          status: 'Enrolled & In Progress',
+          status: 'Enrolled',
           mentor: rec.Mentor,
           programTitle: rec.Program_Title
         }
       }));
-      setDismissedToast(`🎉 ${rec.Chef_Name} enrolled locally in "${rec.Program_Title}"!`);
+      setDismissedToast(`${rec.Chef_Name} enrolled locally in "${rec.Program_Title}".`);
     } finally {
       setTimeout(() => setDismissedToast(""), 5000);
     }
@@ -2911,6 +3619,8 @@ export default function KitchenStaffDashboard({
       if (upskillProgramFilter !== 'ALL') {
         if (upskillProgramFilter === 'CRITICAL') {
           if (u.Station_Risk_Level !== 'CRITICAL' && u.Priority !== 'CRITICAL') return false;
+        } else if (upskillProgramFilter === 'ENROLLED') {
+          if (!enrolledPathways?.[u.Enrollment_Id]) return false;
         } else if (u.Program_Type !== upskillProgramFilter) {
           return false;
         }
@@ -2934,7 +3644,7 @@ export default function KitchenStaffDashboard({
       }
       return true;
     });
-  }, [upskillingData, upskillProgramFilter, upskillStationFilter, upskillSearchQuery]);
+  }, [upskillingData, upskillProgramFilter, upskillStationFilter, upskillSearchQuery, enrolledPathways]);
 
   const upskillStats = useMemo(() => {
     let below50Count = 0;
@@ -3466,7 +4176,6 @@ export default function KitchenStaffDashboard({
     name: "K. Perera (Senior Line Chef)",
     assigned_station: "Hot Kitchen",
     skill_level: "Expert (Level 4)",
-    efficiency_rating: 94,
     skills: ["High-Volume Saute Handling & Stir-Fry", "Kottu Speed & Line Cooking"],
     skill_gap: "Advanced Pastry & Bakery",
     training_request: "Executive Kitchen Leadership & Precision Temperature Control"
@@ -3492,7 +4201,6 @@ export default function KitchenStaffDashboard({
         name: member.name,
         assigned_station: member.assigned_station,
         skill_level: member.skill_level,
-        efficiency_rating: member.efficiency_rating,
         skills: member.self_assessed_skills || [],
         skill_gap: member.skill_gap,
         training_request: member.training_recommendation
@@ -3515,7 +4223,6 @@ export default function KitchenStaffDashboard({
           name: formData.name,
           assigned_station: formData.assigned_station,
           skill_level: formData.skill_level,
-          efficiency_rating: Number(formData.efficiency_rating),
           skill_gap: formData.skill_gap,
           training_recommendation: formData.training_request,
           self_assessed_skills: formData.skills
@@ -3571,13 +4278,13 @@ export default function KitchenStaffDashboard({
       {/* ========================================================================= */}
       {/* SUB-VIEW NAVIGATION & ORDERS SYNC BANNER                                 */}
       {/* ========================================================================= */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             onClick={() => setActiveKitchenTab('kds')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeKitchenTab === 'kds'
-              ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+            className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeKitchenTab === 'kds'
+              ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
           >
             <Utensils className="h-4 w-4" />
@@ -3586,9 +4293,9 @@ export default function KitchenStaffDashboard({
 
           <button
             onClick={() => setActiveKitchenTab('workload')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeKitchenTab === 'workload' || activeKitchenTab === 'optimization'
-              ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+            className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeKitchenTab === 'workload' || activeKitchenTab === 'optimization'
+              ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
           >
             <TrendingUp className="h-4 w-4" />
@@ -3603,25 +4310,25 @@ export default function KitchenStaffDashboard({
                 if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }, 50);
             }}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeKitchenTab === 'staff'
-              ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20 ring-2 ring-emerald-500'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+            className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeKitchenTab === 'staff'
+              ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             title="Manage kitchen staff, view skill competencies, update profiles and delete staff"
           >
             <Users className="h-4 w-4" />
-            <span>Staff Optimization & Skill Development</span>
+            <span>{isAdmin ? 'Staff Optimization & Skill Development' : 'My Profile & Training'}</span>
           </button>
 
           <button
             onClick={() => setActiveKitchenTab('all')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeKitchenTab === 'all'
-              ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+            className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeKitchenTab === 'all'
+              ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
           >
             <Layers className="h-4 w-4" />
-            <span>Full Kitchen Ops (All Views)</span>
+            <span>Operations Overview</span>
           </button>
         </div>
 
@@ -3640,41 +4347,467 @@ export default function KitchenStaffDashboard({
       </div>
 
       {/* ========================================================================= */}
+      {/* FULL KITCHEN OPS — OVERALL EXECUTIVE SUMMARY (ALL 3 TABS UNIFIED)         */}
+      {/* ========================================================================= */}
+      {activeKitchenTab === 'all' && (() => {
+        const allStaff = data?.staff || [];
+        const allStations = data?.stations || [];
+        const allTickets = liveOrders && liveOrders.length > 0 ? liveOrders : (kitchenOrders || []);
+        const activeTickets = allTickets.filter(o => !['ready', 'completed', 'served', 'cancelled'].includes(String(o.status || '').toLowerCase()));
+        const readyTickets = allTickets.filter(o => ['ready', 'completed', 'served'].includes(String(o.status || '').toLowerCase()));
+        const avgStationLoad = allStations.length > 0
+          ? Math.round(allStations.reduce((sum, st) => sum + Number(st.load_level || 0), 0) / allStations.length)
+          : 0;
+        const bottleneckStations = allStations.filter(st => Number(st.load_level || 0) >= 80 || /high|bottleneck|critical/i.test(String(st.bottleneck_status || '')));
+        const calcStaff = allStaff.filter(s => s.performance_metrics?.status === 'calculated' && s.efficiency_rating !== null && s.efficiency_rating !== undefined);
+        const teamAvgEff = calcStaff.length > 0
+          ? Math.round(calcStaff.reduce((sum, s) => sum + Number(s.efficiency_rating || 0), 0) / calcStaff.length)
+          : null;
+        const enrolledCount = Object.keys(enrolledPathways || {}).length;
+        const highPriorityUpskill = (upskillingData || []).filter(u => String(u.Priority || '').toUpperCase() === 'HIGH' || String(u.Priority || '').toUpperCase() === 'CRITICAL').length;
+        const surgeDirectivesCount = stationDishAnalysis?.staffDirectivesMap?.size || 0;
+
+        // 3-Shift Headcounts
+        const morningCount = allStaff.filter(s => String(s.shift || '').includes('07:00')).length;
+        const afternoonCount = allStaff.filter(s => String(s.shift || '').includes('11:00')).length;
+        const nightCount = allStaff.filter(s => String(s.shift || '').includes('03:00')).length;
+
+        // ML Risk / Peak Demand Summary
+        const delayRiskPct = data?.ml_delay_risk?.delay_probability_pct ?? data?.ml_predictions?.delay_risk_pct ?? null;
+        const peakOrdersPred = data?.ml_predictions?.predicted_peak_orders ?? data?.predicted_peak_orders ?? null;
+
+        return (
+          <div className="space-y-5 animate-fade-in">
+            {/* Top Executive KPI Strip across all 3 Kitchen Pillars */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+              <button
+                type="button"
+                onClick={() => setActiveKitchenTab('kds')}
+                className="text-left p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    Live KDS Queue
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors" />
+                </div>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white tabular-nums">
+                    {activeTickets.length}
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {readyTickets.length} ready on pass
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveKitchenTab('workload')}
+                className="text-left p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full ${bottleneckStations.length > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                    Avg Station Load
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors" />
+                </div>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white tabular-nums">
+                    {avgStationLoad}%
+                  </span>
+                  <span className={`text-[11px] font-medium tabular-nums ${bottleneckStations.length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                    {bottleneckStations.length > 0 ? `${bottleneckStations.length} high-load bay${bottleneckStations.length > 1 ? 's' : ''}` : 'All 5 bays smooth'}
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveKitchenTab('staff')}
+                className="text-left p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-sky-500" />
+                    {isAdmin ? 'Kitchen Workforce' : 'My Profile'}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors" />
+                </div>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white tabular-nums">
+                    {isAdmin ? allStaff.length : (loggedInEmpId || 'Staff')}
+                  </span>
+                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {isAdmin
+                      ? (teamAvgEff !== null ? `${teamAvgEff}% avg efficiency` : '30d baseline active')
+                      : 'Private portal'}
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveKitchenTab('staff')}
+                className="text-left p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-purple-500" />
+                    {isAdmin ? 'Upskilling Pathways' : 'My Training'}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors" />
+                </div>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white tabular-nums">
+                    {isAdmin ? (upskillingData || []).length : (privateProfileData?.courses?.length ?? 0)}
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {isAdmin ? `${enrolledCount} enrolled · ${highPriorityUpskill} priority` : `${privateProfileData?.enrolled_count ?? 0} enrolled`}
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            {/* 3-Pillar Unified Summary Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* PILLAR 1: Kitchen Display System (KDS) Summary */}
+              <div className="lg:col-span-6 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col justify-between space-y-4">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div className="flex items-center gap-2">
+                      <Utensils className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Kitchen Display System (KDS)</h3>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">Live ticket flow &amp; pass dispatch summary</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveKitchenTab('kds')}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <span>Open KDS</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  {/* Mini KDS Metrics */}
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">In Prep</span>
+                      <span className="block text-lg font-bold font-mono text-slate-900 dark:text-white tabular-nums mt-0.5">{activeTickets.length}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Ready</span>
+                      <span className="block text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">{readyTickets.length}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Avg Prep</span>
+                      <span className="block text-lg font-bold font-mono text-slate-900 dark:text-white tabular-nums mt-0.5">{data?.avg_prep_time || '11m'}</span>
+                    </div>
+                  </div>
+
+                  {/* Latest Active Tickets Snapshot */}
+                  <div className="space-y-2">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Active Ticket Queue</span>
+                    {activeTickets.length === 0 ? (
+                      <div className="py-5 text-center rounded-xl bg-slate-50/70 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                        All kitchen tickets are caught up — no pending orders on the pass.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border border-slate-200/70 dark:border-slate-800 rounded-xl overflow-hidden">
+                        {activeTickets.slice(0, 4).map((ord, idx) => (
+                          <div key={ord.id || idx} className="px-3 py-2 flex items-center justify-between gap-2 bg-white dark:bg-slate-900 text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-mono font-bold text-slate-900 dark:text-white text-[11px] shrink-0">
+                                #{ord.order_number || ord.id}
+                              </span>
+                              <span className="text-slate-600 dark:text-slate-300 truncate text-[11px]">
+                                {ord.station_name || (ord.items?.[0]?.name) || 'Kitchen Order'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 text-[10px]">
+                              <span className="text-slate-400">{ord.table_no || ord.order_type || 'Dine-In'}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-semibold border border-amber-200/70 dark:border-amber-800/60">
+                                {ord.elapsed_mins != null ? `${ord.elapsed_mins}m` : 'In Prep'}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* PILLAR 2: Workload & Station Optimization Summary */}
+              <div className="lg:col-span-6 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col justify-between space-y-4">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div className="flex items-center gap-2">
+                      <BarChart2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Workload &amp; Station Optimization</h3>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">5-station load balance &amp; ML bottleneck watch</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveKitchenTab('workload')}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <span>Open Workload</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  {/* 5-Station Live Load Bars */}
+                  <div className="space-y-2.5">
+                    {allStations.slice(0, 5).map((st) => {
+                      const loadVal = Math.min(100, Math.max(0, Number(st.load_level || 0)));
+                      const isHot = loadVal >= 80;
+                      const isWarm = loadVal >= 60 && loadVal < 80;
+                      return (
+                        <div key={st.id || st.name} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-1.5 h-1.5 rounded-full ${isHot ? 'bg-rose-500' : isWarm ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">{st.name}</span>
+                              <span className="text-[10px] text-slate-400 tabular-nums">({st.queue_length ?? 0} queued)</span>
+                            </div>
+                            <span className={`font-mono font-bold text-[11px] tabular-nums ${isHot ? 'text-rose-600 dark:text-rose-400' : isWarm ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                              {loadVal}%
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-500 ${isHot ? 'bg-rose-500' : isWarm ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                              style={{ width: `${loadVal}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* ML & Surge Readiness Strip */}
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                    <div>
+                      <span className="block text-[10px] text-slate-400">Bottlenecks</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200 tabular-nums">{bottleneckStations.length} active</span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400">Surge Directives</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200 tabular-nums">{surgeDirectivesCount} pending</span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400">ML Models</span>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                        {delayRiskPct !== null ? `${delayRiskPct}% risk` : (peakOrdersPred !== null ? `${peakOrdersPred} peak` : '5 Active')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* PILLAR 3: Staff Optimization & Skill Development Summary (Full Width) */}
+              <div className="lg:col-span-12 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        {isAdmin ? 'Staff Optimization & Skill Development' : 'My Profile & Training Summary'}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {isAdmin
+                          ? 'Tiered T-Shaped workforce distribution, 3-shift coverage & upskilling pathways'
+                          : 'Private employee snapshot — click to manage your courses and password'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveKitchenTab('staff')}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-100 text-white dark:text-slate-900 flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shrink-0"
+                  >
+                    <span>{isAdmin ? 'Open Staff & Skills' : 'Open My Portal'}</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                </div>
+
+                {isAdmin ? (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* Column 1: T-Shaped Workforce Tiers */}
+                    <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Workforce Tiers ({allStaff.length})</span>
+                      <div className="space-y-1.5 text-xs">
+                        {[
+                          { label: 'Senior Leads', count: staffTierCounts.senior_lead, dot: 'bg-amber-500' },
+                          { label: 'Float Specialists', count: staffTierCounts.float_specialist, dot: 'bg-sky-500' },
+                          { label: 'Mid-Level Specialists', count: staffTierCounts.mid_level, dot: 'bg-emerald-500' },
+                          { label: 'Junior & Trainees', count: staffTierCounts.junior_trainee, dot: 'bg-purple-500' }
+                        ].map((t) => (
+                          <div key={t.label} className="flex items-center justify-between">
+                            <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium">
+                              <span className={`w-1.5 h-1.5 rounded-full ${t.dot}`} />
+                              {t.label}
+                            </span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">{t.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Column 2: 3-Shift Coverage */}
+                    <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">3-Shift Roster Coverage</span>
+                      <div className="space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium">
+                            <Sunrise className="h-3.5 w-3.5 text-amber-500" />
+                            Morning (07:00 – 16:00)
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">{morningCount}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium">
+                            <Sun className="h-3.5 w-3.5 text-sky-500" />
+                            Afternoon (11:00 – 20:00)
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">{afternoonCount}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium">
+                            <Moon className="h-3.5 w-3.5 text-indigo-500" />
+                            Night (15:00 – 23:00)
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">{nightCount}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Column 3: Upskilling Matrix Status */}
+                    <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Competency &amp; Training Status</span>
+                      <div className="space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-700 dark:text-slate-300 font-medium">Actionable Pathways</span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">{(upskillingData || []).length}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-700 dark:text-slate-300 font-medium">Enrolled Staff</span>
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{enrolledCount}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-700 dark:text-slate-300 font-medium">High-Priority Gaps</span>
+                          <span className="font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">{highPriorityUpskill}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-700 dark:text-slate-300 font-medium">Team Avg Efficiency</span>
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{teamAvgEff !== null ? `${teamAvgEff}%` : '—'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Signed In As</span>
+                      <span className="block font-bold text-slate-900 dark:text-white mt-1">{privateProfileData?.profile?.name || currentUser?.name || loggedInEmpId}</span>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Primary Station &amp; Shift</span>
+                      <span className="block font-semibold text-slate-800 dark:text-slate-200 mt-1">
+                        {privateProfileData?.profile?.assigned_station || '—'} &middot; {privateProfileData?.profile?.shift || '—'}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">My Training Pathways</span>
+                      <span className="block font-bold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+                        {privateProfileData?.enrolled_count ?? 0} Enrolled &middot; {privateProfileData?.courses?.length ?? 0} Total
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ========================================================================= */}
       {/* KITCHEN DISPLAY SYSTEM (KDS) LIVE TICKETS VIEW                            */}
       {/* ========================================================================= */}
-      {(activeKitchenTab === 'kds' || activeKitchenTab === 'all') && (
+      {activeKitchenTab === 'kds' && (
         <div className="space-y-5 animate-fade-in">
 
           {/* Kitchen Live KPI Summary Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Kitchen Overall Efficiency</span>
-              <div className={`text-2xl font-black mt-0.5 ${isCriticalEfficiency ? 'text-rose-600 dark:text-rose-400 animate-pulse' : (efficiencyNum >= 85 ? 'text-emerald-600 dark:text-emerald-400' : efficiencyNum >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400')}`}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div
+              className={`p-3.5 rounded-xl bg-white dark:bg-slate-900 border shadow-sm transition-all ${isCriticalEfficiency || efficiencyNum < 70
+                ? 'border-rose-200 dark:border-rose-800/60'
+                : efficiencyNum < 85
+                  ? 'border-amber-200 dark:border-amber-800/60'
+                  : 'border-slate-200 dark:border-slate-800'
+                }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] uppercase font-bold text-slate-600 dark:text-slate-300">Kitchen Overall Efficiency</span>
+                <span
+                  className={`p-1.5 rounded-lg text-white shadow-2xs ${isCriticalEfficiency || efficiencyNum < 70
+                    ? 'bg-rose-600'
+                    : efficiencyNum < 85
+                      ? 'bg-amber-600'
+                      : 'bg-emerald-700'
+                    }`}
+                >
+                  <TrendingUp className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className={`text-2xl font-black mt-1 ${isCriticalEfficiency ? 'text-rose-600 dark:text-rose-400 animate-pulse' : (efficiencyNum >= 85 ? 'text-emerald-600 dark:text-emerald-400' : efficiencyNum >= 70 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400')}`}>
                 {shiftEfficiency}
               </div>
-              <span className={`text-[10px] font-bold ${dynamicKPIs.paceColor}`}>{dynamicKPIs.paceLabel}</span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Avg Ticket Fulfillment</span>
-              <div className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">{shiftPrepTime}</div>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Target: ~6.0 mins</span>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Cooking / Intake Queue</span>
-              <div className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-0.5">
-                {pendingOrders.length + inPrepOrders.length} <span className="text-xs font-medium text-slate-500 dark:text-slate-400">tickets</span>
+            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm transition-all">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] uppercase font-bold text-sky-800 dark:text-sky-300">Avg Ticket Fulfillment</span>
+                <span className="p-1.5 rounded-lg bg-sky-700 text-white shadow-2xs">
+                  <Clock className="h-3.5 w-3.5" />
+                </span>
               </div>
-              <span className="text-[10px] text-amber-700 dark:text-amber-400 font-medium">{pendingOrders.length} new • {inPrepOrders.length} cooking</span>
+              <div className="text-2xl font-black text-sky-700 dark:text-sky-300 mt-1">{shiftPrepTime}</div>
+              <span className="text-[10px] text-sky-700/80 dark:text-sky-300/80 font-semibold">Target: ~6.0 mins</span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Ready for Pickup / Pass</span>
-              <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-0.5">
-                {readyOrders.length} <span className="text-xs font-medium text-slate-500 dark:text-slate-400">plates</span>
+            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60 shadow-sm transition-all">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300">Cooking</span>
+                <span className="p-1.5 rounded-lg bg-amber-600 text-white shadow-2xs">
+                  <Flame className="h-3.5 w-3.5" />
+                </span>
               </div>
-              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold">{completedOrders.length} served today</span>
+              <div className="text-2xl font-black text-orange-600 dark:text-orange-400 mt-1">
+                {pendingOrders.length + inPrepOrders.length} <span className="text-xs font-semibold text-orange-700/70 dark:text-orange-300/70">tickets</span>
+              </div>
+              <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold">{pendingOrders.length} new • {inPrepOrders.length} cooking</span>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60 shadow-sm transition-all">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-300">Ready for Pickup</span>
+                <span className="p-1.5 rounded-lg bg-emerald-700 text-white shadow-2xs">
+                  <PackageCheck className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="text-2xl font-black text-emerald-700 dark:text-emerald-300 mt-1">
+                {readyOrders.length} <span className="text-xs font-semibold text-emerald-700/75 dark:text-emerald-300/75">plates</span>
+              </div>
+              <span className="text-[10px] text-violet-700 dark:text-violet-400 font-bold">{completedOrders.length} served today</span>
             </div>
           </div>
 
@@ -3688,14 +4821,16 @@ export default function KitchenStaffDashboard({
                   <ChefHat className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
                   Kitchen Display System Live Tickets
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Real-time kitchen ticket flow from intake to pass • Synced with Orders & POS
-                </p>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs px-2.5 py-1 rounded bg-[#f0f5f2] dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold border border-[#d1ded5] dark:border-slate-700">
-                  {pendingOrders.length + inPrepOrders.length} Cooking / Incoming
+                <span className="text-xs px-3 py-1 rounded-full bg-gradient-to-r from-emerald-100 to-teal-100 dark:from-emerald-950/60 dark:to-teal-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 font-bold flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Active
+                </span>
+                <span className="text-xs px-3 py-1 rounded-full bg-gradient-to-r from-amber-100 to-orange-100 dark:from-amber-950/60 dark:to-orange-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 font-bold flex items-center gap-1.5">
+                  <Flame className="h-3.5 w-3.5 text-orange-500 dark:text-orange-400" />
+                  {pendingOrders.length + inPrepOrders.length} {(pendingOrders.length + inPrepOrders.length) === 1 ? 'Ticket' : 'Tickets'}
                 </span>
 
                 {/* Pop-Up Surge Alert Opener Badge (when surge is active) */}
@@ -3725,41 +4860,60 @@ export default function KitchenStaffDashboard({
                 <button
                   onClick={handleRefreshTickets}
                   disabled={ordersLoading}
-                  className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
+                  className="px-3 py-1 rounded-full bg-gradient-to-r from-sky-100 to-indigo-100 hover:from-sky-200 hover:to-indigo-200 dark:from-sky-950/60 dark:to-indigo-950/60 dark:hover:from-sky-900/70 dark:hover:to-indigo-900/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-75"
                   title="Force refresh live tickets & clear completed orders"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${ordersLoading ? 'animate-spin text-emerald-600' : ''}`} />
+                  <RefreshCw className={`h-3.5 w-3.5 ${ordersLoading ? 'animate-spin' : ''}`} />
                   <span>{ordersLoading ? 'Syncing...' : 'Refresh Tickets'}</span>
                 </button>
               </div>
             </div>
 
             {/* Filter & Search Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {['all', 'Seafood', 'Pizza', 'Cold Salad', 'Dessert', 'Beverages'].map((st) => (
-                  <button
-                    key={st}
-                    onClick={() => setKdsStationFilter(st)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${kdsStationFilter === st
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-xs'
-                      : 'bg-[#f0f5f2] dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-[#d1ded5] dark:border-slate-700'
-                      }`}
-                  >
-                    {st === 'all' ? 'All Stations' : st}
-                  </button>
-                ))}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <button
+                  onClick={() => setKdsStationFilter('all')}
+                  className={`px-4 py-1.5 rounded-xl text-sm font-extrabold border transition-all whitespace-nowrap cursor-pointer flex items-center gap-2 self-start ${kdsStationFilter === 'all'
+                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                >
+                  <Layers className="h-4 w-4" />
+                  <span>All Stations</span>
+                </button>
+
+                <div className="relative w-36 sm:w-40">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={kdsSearchQuery}
+                    onChange={(e) => setKdsSearchQuery(e.target.value)}
+                    placeholder="Search"
+                    className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-medium focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                  />
+                </div>
               </div>
 
-              <div className="relative min-w-[200px]">
-                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={kdsSearchQuery}
-                  onChange={(e) => setKdsSearchQuery(e.target.value)}
-                  placeholder="Filter by Order # or Table..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                />
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {[
+                  { key: 'Seafood', label: 'Seafood' },
+                  { key: 'Pizza', label: 'Pizza' },
+                  { key: 'Cold Salad', label: 'Cold Salad' },
+                  { key: 'Dessert', label: 'Dessert' },
+                  { key: 'Beverages', label: 'Beverages' }
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    onClick={() => setKdsStationFilter(tab.key)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap cursor-pointer ${kdsStationFilter === tab.key
+                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -3767,7 +4921,7 @@ export default function KitchenStaffDashboard({
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/80 pb-2.5">
                 <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400">
+                  <div className="p-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400">
                     <Sparkles className="h-4 w-4" />
                   </div>
                   <div>
@@ -3778,27 +4932,58 @@ export default function KitchenStaffDashboard({
                         <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                       </span>
                     </h4>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                      Dynamically categorizes incoming orders by dish type, tracks station workload, and recommends skilled chefs
-                    </p>
                   </div>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800">
-                    Surge Alert Threshold: 5+ dishes
-                  </span>
                 </div>
               </div>
 
               {/* 5-Station Real-Time Dish Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 {[
-                  { name: "Seafood", icon: "🐟", label: "Seafood Station" },
-                  { name: "Pizza", icon: "🍕", label: "Pizza Station" },
-                  { name: "Cold Salad", icon: "🥗", label: "Cold Salad" },
-                  { name: "Dessert", icon: "🍰", label: "Dessert Station" },
-                  { name: "Beverages", icon: "🍹", label: "Beverages" }
+                  {
+                    name: "Seafood",
+                    icon: "🐟",
+                    label: "Seafood Station",
+                    cardTheme: "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800",
+                    titleTheme: "text-slate-800 dark:text-slate-200",
+                    countTheme: "text-slate-900 dark:text-white",
+                    cookBadge: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  },
+                  {
+                    name: "Pizza",
+                    icon: "🍕",
+                    label: "Pizza Station",
+                    cardTheme: "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800",
+                    titleTheme: "text-slate-800 dark:text-slate-200",
+                    countTheme: "text-slate-900 dark:text-white",
+                    cookBadge: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  },
+                  {
+                    name: "Cold Salad",
+                    icon: "🥗",
+                    label: "Cold Salad",
+                    cardTheme: "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800",
+                    titleTheme: "text-slate-800 dark:text-slate-200",
+                    countTheme: "text-slate-900 dark:text-white",
+                    cookBadge: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  },
+                  {
+                    name: "Dessert",
+                    icon: "🍰",
+                    label: "Dessert Station",
+                    cardTheme: "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800",
+                    titleTheme: "text-slate-800 dark:text-slate-200",
+                    countTheme: "text-slate-900 dark:text-white",
+                    cookBadge: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  },
+                  {
+                    name: "Beverages",
+                    icon: "🍹",
+                    label: "Beverages",
+                    cardTheme: "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800",
+                    titleTheme: "text-slate-800 dark:text-slate-200",
+                    countTheme: "text-slate-900 dark:text-white",
+                    cookBadge: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  }
                 ].map(stCfg => {
                   const stStats = stationDishAnalysis?.stationStats?.[stCfg.name] || {
                     pendingDishes: 0,
@@ -3811,33 +4996,31 @@ export default function KitchenStaffDashboard({
                   return (
                     <div
                       key={stCfg.name}
-                      className={`p-3 rounded-xl border transition-all ${
-                        isOver
-                          ? 'bg-rose-50/90 dark:bg-rose-950/50 border-2 border-rose-500 shadow-sm animate-pulse'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                      }`}
+                      className={`p-3 rounded-xl border transition-all shadow-2xs ${isOver
+                        ? 'bg-rose-50/90 dark:bg-rose-950/50 border-2 border-rose-500 shadow-sm animate-pulse'
+                        : stCfg.cardTheme
+                        }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1">
+                        <span className={`text-xs font-black flex items-center gap-1 ${isOver ? 'text-rose-900 dark:text-rose-200' : stCfg.titleTheme}`}>
                           <span>{stCfg.icon}</span>
                           <span>{stCfg.name}</span>
                         </span>
                         <span
-                          className={`text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase ${
-                            isOver
-                              ? 'bg-rose-600 text-white'
-                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          }`}
+                          className={`text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase ${isOver
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            }`}
                         >
                           {isOver ? 'Surge Overload' : 'Normal'}
                         </span>
                       </div>
 
                       <div className="mt-2 flex items-baseline justify-between">
-                        <div className="text-xl font-black text-slate-900 dark:text-white">
-                          {stStats.pendingDishes} <span className="text-[10px] font-medium text-slate-500">dishes</span>
+                        <div className={`text-xl font-black ${isOver ? 'text-rose-700 dark:text-rose-300' : stCfg.countTheme}`}>
+                          {stStats.pendingDishes} <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">dishes</span>
                         </div>
-                        <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        <div className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isOver ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200' : stCfg.cookBadge}`}>
                           {stStats.activeCooks || stStats.currentCooks || 1} {(stStats.activeCooks || stStats.currentCooks || 1) === 1 ? 'cook' : 'cooks'}
                         </div>
                       </div>
@@ -3864,13 +5047,7 @@ export default function KitchenStaffDashboard({
                             <h4 className="text-xs font-black uppercase text-rose-900 dark:text-rose-200 tracking-wider">
                               🚨 SURGE ALERT: {(targetStation || "PIZZA").toUpperCase()} STATION OVERLOADED ({alert.pendingDishes || 0} Incoming Dishes)
                             </h4>
-                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-600 text-white">
-                              Load Ratio: {alert.ratio} dishes / cook
-                            </span>
                           </div>
-                          <p className="text-xs text-rose-800 dark:text-rose-300 font-semibold mt-0.5">
-                            Incoming dish queue: <span className="font-extrabold">{alert.dishSummary}</span> • Assigned cooks: {alert.currentCooks} (Needs +{alert.neededStaffCount || 1} skilled cooks)
-                          </p>
                         </div>
                       </div>
 
@@ -3901,14 +5078,6 @@ export default function KitchenStaffDashboard({
                           <Sparkles className="h-3.5 w-3.5 text-amber-600" />
                           Qualified Staff Recommended for Immediate Transfer ({alert.recommendedStaff?.length || 0} Options):
                         </span>
-                        <button
-                          onClick={() => handleRotateCandidate(targetStation)}
-                          className="px-3 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[11px] font-extrabold text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40 cursor-pointer flex items-center gap-1.5 shadow-2xs transition-all active:scale-95 self-start sm:self-auto"
-                          title="Rotate through other qualified candidates from our real staff dataset"
-                        >
-                          <RefreshCw className="h-3 w-3 text-purple-600" />
-                          <span>Rotate Candidate Pool</span>
-                        </button>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                         {alert.recommendedStaff?.map((cand, idx) => {
@@ -3925,9 +5094,8 @@ export default function KitchenStaffDashboard({
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between gap-1">
                                   <div className="flex items-center gap-1.5">
-                                    <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-black ${
-                                      isFloat ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200' : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200'
-                                    }`}>
+                                    <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-black ${isFloat ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200' : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200'
+                                      }`}>
                                       {isFloat ? 'FL' : 'CH'}
                                     </div>
                                     <span className="text-xs font-black text-slate-900 dark:text-white">
@@ -3939,11 +5107,8 @@ export default function KitchenStaffDashboard({
                                   </span>
                                 </div>
                                 <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                                  Base: <span className="font-semibold text-slate-700 dark:text-slate-300">{candFrom}</span> • <span className="text-emerald-700 dark:text-emerald-400 font-bold">{cand.efficiency || 80}% Eff</span>
+                                  Base: <span className="font-semibold text-slate-700 dark:text-slate-300">{candFrom}</span> • <span className="text-emerald-700 dark:text-emerald-400 font-bold">{cand.efficiency != null ? `${cand.efficiency}% Eff` : 'Efficiency data pending'}</span>
                                 </div>
-                                <p className="text-[10px] text-rose-700 dark:text-rose-400 font-semibold line-clamp-2 leading-tight">
-                                  {cand.reason}
-                                </p>
                               </div>
 
                               <button
@@ -3986,7 +5151,7 @@ export default function KitchenStaffDashboard({
                     pendingOrders.map(ord => (
                       <div key={ord.id} className="p-4 rounded-xl bg-[#f8faf9] dark:bg-slate-800/90 border border-[#d1ded5] dark:border-slate-700 shadow-sm space-y-2.5">
                         <div className="flex items-center justify-between border-b border-[#e1eae4] dark:border-slate-700 pb-2">
-                          <span className="font-extrabold text-sm text-slate-900 dark:text-white">#{ord.order_number} ({ord.table_no})</span>
+                          <span className="font-extrabold text-sm text-slate-900 dark:text-white">{ord.order_number} ({ord.table_no})</span>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950/60 text-blue-900 dark:text-blue-300">
                             {ord.created_at}
                           </span>
@@ -4021,15 +5186,29 @@ export default function KitchenStaffDashboard({
                           </p>
                         )}
 
-                        <div className="pt-2 border-t border-[#e1eae4] dark:border-slate-700 flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-slate-500">{ord.station_name?.split('&')[0] || 'Hot Kitchen'}</span>
-                          <button
-                            onClick={() => handleUpdateOrderStatus(ord.id, 'in_prep')}
-                            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
-                          >
-                            <Flame className="h-3.5 w-3.5" /> Start Cooking
-                          </button>
+                        {(() => {
+                          const recommendedCook = getRecommendedCookForOrder(ord);
+
+                          return (
+                        <div className="pt-2 border-t border-[#e1eae4] dark:border-slate-700 space-y-2">
+                          <span className="text-[10px] font-bold text-slate-500">{getTicketDisplayStation(ord)}</span>
+                          <div className="flex flex-col gap-1.5">
+                            <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                              {recommendedCook
+                                ? `Suggested cook: ${recommendedCook.name} • ${recommendedCook.stationSkillScore}/5★ ${recommendedCook.targetStation}`
+                                : 'No qualified cook (3★+) available for this station'}
+                            </span>
+                            <button
+                              disabled={!recommendedCook}
+                              onClick={() => recommendedCook && handleUpdateOrderStatus(ord.id, 'in_prep', recommendedCook)}
+                              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1 shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <Flame className="h-3.5 w-3.5" /> Assign & Start Cooking
+                            </button>
+                          </div>
                         </div>
+                          );
+                        })()}
                       </div>
                     ))
                   )}
@@ -4055,7 +5234,7 @@ export default function KitchenStaffDashboard({
                     inPrepOrders.map(ord => (
                       <div key={ord.id} className="p-4 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-300 dark:border-amber-700/60 shadow-sm space-y-2.5">
                         <div className="flex items-center justify-between border-b border-amber-200 dark:border-amber-800 pb-2">
-                          <span className="font-extrabold text-sm text-amber-950 dark:text-amber-200">#{ord.order_number} ({ord.table_no})</span>
+                          <span className="font-extrabold text-sm text-amber-950 dark:text-amber-200">{ord.order_number} ({ord.table_no})</span>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 flex items-center gap-1">
                             <Clock className="h-3 w-3" /> {ord.elapsed_mins || 0}m / {ord.target_prep_mins || 8}m
                           </span>
@@ -4069,6 +5248,10 @@ export default function KitchenStaffDashboard({
                           ))}
                         </div>
 
+                        <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                          Responsible cook: <span className="text-slate-800 dark:text-slate-200">{ord.assigned_staff_name || 'Not assigned'}</span>
+                        </div>
+
                         {ord.customer_note && (
                           <p className="text-[10px] text-amber-900 dark:text-amber-300 italic bg-amber-100/60 dark:bg-amber-950/60 p-1.5 rounded">
                             "{ord.customer_note}"
@@ -4076,7 +5259,7 @@ export default function KitchenStaffDashboard({
                         )}
 
                         <div className="pt-2 border-t border-amber-200 dark:border-amber-800 flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-amber-800 dark:text-amber-400">{ord.station_name || 'Hot Kitchen'}</span>
+                          <span className="text-[10px] font-bold text-amber-800 dark:text-amber-400">{getTicketDisplayStation(ord)}</span>
                           <button
                             onClick={() => handleUpdateOrderStatus(ord.id, 'ready')}
                             className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
@@ -4109,7 +5292,7 @@ export default function KitchenStaffDashboard({
                     readyOrders.map(ord => (
                       <div key={ord.id} className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700/60 shadow-sm space-y-2.5">
                         <div className="flex items-center justify-between border-b border-emerald-200 dark:border-emerald-800 pb-2">
-                          <span className="font-extrabold text-sm text-emerald-950 dark:text-emerald-200">#{ord.order_number} ({ord.table_no})</span>
+                          <span className="font-extrabold text-sm text-emerald-950 dark:text-emerald-200">{ord.order_number} ({ord.table_no})</span>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200">
                             {ord.order_type || 'Dine-In'}
                           </span>
@@ -4123,14 +5306,23 @@ export default function KitchenStaffDashboard({
                           ))}
                         </div>
 
-                        <div className="pt-2 border-t border-emerald-200 dark:border-emerald-800 flex items-center justify-between">
+                        <div className="pt-2 border-t border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-2">
                           <span className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300">Rs. {ord.total_amount_lkr}</span>
-                          <button
-                            onClick={() => handleUpdateOrderStatus(ord.id, 'completed')}
-                            className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Served
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => handleUpdateOrderStatus(ord.id, 'in_prep', null, true)}
+                              className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900 text-amber-900 dark:text-amber-200 text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Send this ticket back for rework"
+                            >
+                              <RefreshCw className="h-3 w-3" /> Rework
+                            </button>
+                            <button
+                              onClick={() => handleUpdateOrderStatus(ord.id, 'completed')}
+                              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Served
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))
@@ -4170,7 +5362,7 @@ export default function KitchenStaffDashboard({
                       return (
                         <div key={ord.id} className="p-3.5 rounded-xl bg-white dark:bg-slate-800 border border-[#d1ded5] dark:border-slate-700 shadow-sm space-y-2">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-slate-900 dark:text-white">#{ord.order_number} ({ord.table_no})</span>
+                            <span className="font-bold text-slate-900 dark:text-white">{ord.order_number} ({ord.table_no})</span>
                             <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-0.5">
                               <CheckCheck className="h-3 w-3" /> Served
                             </span>
@@ -4212,16 +5404,13 @@ export default function KitchenStaffDashboard({
       )}
 
       {/* Workload & Station Capacity View */}
-      {(activeKitchenTab === 'workload' || activeKitchenTab === 'optimization' || activeKitchenTab === 'all') && (
+      {(activeKitchenTab === 'workload' || activeKitchenTab === 'optimization') && (
         <div className="glass-panel p-6 rounded-2xl space-y-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">Kitchen Efficiency & Dynamic Staff Optimization</h2>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-                Real-time station queue monitoring, peak-hour staff allocation, and staff progression
-              </p>
             </div>
 
             <div className="flex flex-col items-end gap-1.5">
@@ -4266,7 +5455,7 @@ export default function KitchenStaffDashboard({
           )}
 
           {/* ========================================================================= */}
-          {/* 3-MONTH WORKLOAD MONITORING & WEEKLY / DAILY PREDICTIVE ORDER TRENDS       */}
+          {/* 3-MONTH KITCHEN WORKLOAD ANALYTICS */}
           {/* ========================================================================= */}
           {(() => {
             const defaultWorkloadAnalytics = {
@@ -4275,16 +5464,17 @@ export default function KitchenStaffDashboard({
                 date_range: "01 Jan 2026 – 07 Apr 2026",
                 total_raw_line_items: 13642,
                 total_kitchen_food_dishes: 7223,
+                total_station_items: 14808,
                 total_period_revenue_lkr: 24960600.0,
                 avg_daily_kitchen_dishes: 78.5,
                 peak_day_dishes: 163,
-                busiest_station: "Seafood (38.5%)",
+                busiest_station: "Beverages (60.5%)",
                 station_distribution: {
-                  "Seafood": { name: "Seafood Station", dishes: 2840, pct: 38.5, color: "#0284c7", icon: "🐟" },
-                  "Pizza": { name: "Pizza Station", dishes: 1850, pct: 25.1, color: "#ea580c", icon: "🍕" },
-                  "Cold Salad": { name: "Cold Salad Station", dishes: 1120, pct: 15.2, color: "#059669", icon: "🥗" },
-                  "Dessert": { name: "Dessert Station", dishes: 810, pct: 11.0, color: "#db2777", icon: "🍰" },
-                  "Beverages": { name: "Beverages", dishes: 750, pct: 10.2, color: "#7c3aed", icon: "🍹" }
+                  "Seafood": { name: "Seafood Station", dishes: 3682, pct: 24.9, color: "#0284c7", icon: "🐟" },
+                  "Pizza": { name: "Pizza Station", dishes: 877, pct: 5.9, color: "#ea580c", icon: "🍕" },
+                  "Cold Salad": { name: "Cold Salad Station", dishes: 970, pct: 6.6, color: "#059669", icon: "🥗" },
+                  "Dessert": { name: "Dessert Station", dishes: 320, pct: 2.2, color: "#db2777", icon: "🍰" },
+                  "Beverages": { name: "Beverages", dishes: 8959, pct: 60.5, color: "#7c3aed", icon: "🍹" }
                 }
               },
               predicted_weekly_orders: {
@@ -4307,13 +5497,13 @@ export default function KitchenStaffDashboard({
                 }
               },
               predicted_daily_orders: [
-                { day_name: "Today", date: "2026-10-15", formatted_date: "15 Oct", predicted_orders: 417, predicted_kitchen_dishes: 84, revenue_lkr: 497040.0, bar_height_pct: 77, efficiency_rate: "95.1%", top_selling_dish: "Chicken Kottu Roti Supreme", station_lead: "Hot Kitchen", required_cooks: 6, rush_peak: "19:00 Dinner Rush (115 orders/hr)", status: "Active Today" },
-                { day_name: "Tomorrow", date: "2026-10-16", formatted_date: "16 Oct", predicted_orders: 465, predicted_kitchen_dishes: 92, revenue_lkr: 562000.0, bar_height_pct: 87, efficiency_rate: "94.8%", top_selling_dish: "Grilled Atlantic Salmon Steak", station_lead: "Grill", required_cooks: 7, rush_peak: "13:00 Lunch Rush (98 orders/hr)", status: "Predicted" },
-                { day_name: "Sat", date: "2026-10-17", formatted_date: "17 Oct", predicted_orders: 510, predicted_kitchen_dishes: 108, revenue_lkr: 645000.0, bar_height_pct: 100, efficiency_rate: "95.1%", top_selling_dish: "Prime Beef Sirloin Medallion", station_lead: "Grill & Wok", required_cooks: 9, rush_peak: "19:30 Weekend Dinner Surge (125 orders/hr)", status: "Predicted" },
-                { day_name: "Sun", date: "2026-10-18", formatted_date: "18 Oct", predicted_orders: 490, predicted_kitchen_dishes: 102, revenue_lkr: 612400.0, bar_height_pct: 95, efficiency_rate: "93.8%", top_selling_dish: "Artisan Wood-Fired Margherita Pizza", station_lead: "Pizza & Grill", required_cooks: 8, rush_peak: "18:30 Family Dinner Rush (110 orders/hr)", status: "Predicted" },
-                { day_name: "Mon", date: "2026-10-19", formatted_date: "19 Oct", predicted_orders: 442, predicted_kitchen_dishes: 89, revenue_lkr: 538900.0, bar_height_pct: 83, efficiency_rate: "95.1%", top_selling_dish: "Belgian Berry & Banana Waffle", station_lead: "Hot Kitchen", required_cooks: 7, rush_peak: "08:30 Sunday Brunch Surge (88 orders/hr)", status: "Predicted" },
-                { day_name: "Tue", date: "2026-10-20", formatted_date: "20 Oct", predicted_orders: 380, predicted_kitchen_dishes: 76, revenue_lkr: 440200.0, bar_height_pct: 68, efficiency_rate: "93.8%", top_selling_dish: "Chicken Kottu Roti Supreme", station_lead: "Hot Kitchen", required_cooks: 5, rush_peak: "13:00 Corporate Lunch (75 orders/hr)", status: "Predicted" },
-                { day_name: "Wed", date: "2026-10-21", formatted_date: "21 Oct", predicted_orders: 428, predicted_kitchen_dishes: 86, revenue_lkr: 512000.0, bar_height_pct: 79, efficiency_rate: "95.1%", top_selling_dish: "Prime Beef Sirloin Medallion", station_lead: "Grill & Saute", required_cooks: 6, rush_peak: "19:00 Mid-Week Dinner (84 orders/hr)", status: "Predicted" }
+                { day_name: "Today", date: "2026-10-15", formatted_date: "15 Oct", predicted_orders: 417, predicted_kitchen_dishes: 84, revenue_lkr: 497040.0, bar_height_pct: 77, efficiency_rate: "95.1%", top_selling_dish: "Chicken Kottu Roti Supreme", station_lead: "Seafood", required_cooks: 6, rush_peak: "19:00 Dinner Rush (115 orders/hr)", status: "Active Today" },
+                { day_name: "Tomorrow", date: "2026-10-16", formatted_date: "16 Oct", predicted_orders: 465, predicted_kitchen_dishes: 92, revenue_lkr: 562000.0, bar_height_pct: 87, efficiency_rate: "94.8%", top_selling_dish: "Grilled Atlantic Salmon Steak", station_lead: "Seafood", required_cooks: 7, rush_peak: "13:00 Lunch Rush (98 orders/hr)", status: "Predicted" },
+                { day_name: "Sat", date: "2026-10-17", formatted_date: "17 Oct", predicted_orders: 510, predicted_kitchen_dishes: 108, revenue_lkr: 645000.0, bar_height_pct: 100, efficiency_rate: "95.1%", top_selling_dish: "Prime Beef Sirloin Medallion", station_lead: "Seafood", required_cooks: 9, rush_peak: "19:30 Weekend Dinner Surge (125 orders/hr)", status: "Predicted" },
+                { day_name: "Sun", date: "2026-10-18", formatted_date: "18 Oct", predicted_orders: 490, predicted_kitchen_dishes: 102, revenue_lkr: 612400.0, bar_height_pct: 95, efficiency_rate: "93.8%", top_selling_dish: "Artisan Wood-Fired Margherita Pizza", station_lead: "Pizza", required_cooks: 8, rush_peak: "18:30 Family Dinner Rush (110 orders/hr)", status: "Predicted" },
+                { day_name: "Mon", date: "2026-10-19", formatted_date: "19 Oct", predicted_orders: 442, predicted_kitchen_dishes: 89, revenue_lkr: 538900.0, bar_height_pct: 83, efficiency_rate: "95.1%", top_selling_dish: "Belgian Berry & Banana Waffle", station_lead: "Dessert", required_cooks: 7, rush_peak: "08:30 Sunday Brunch Surge (88 orders/hr)", status: "Predicted" },
+                { day_name: "Tue", date: "2026-10-20", formatted_date: "20 Oct", predicted_orders: 380, predicted_kitchen_dishes: 76, revenue_lkr: 440200.0, bar_height_pct: 68, efficiency_rate: "93.8%", top_selling_dish: "Chicken Kottu Roti Supreme", station_lead: "Seafood", required_cooks: 5, rush_peak: "13:00 Corporate Lunch (75 orders/hr)", status: "Predicted" },
+                { day_name: "Wed", date: "2026-10-21", formatted_date: "21 Oct", predicted_orders: 428, predicted_kitchen_dishes: 86, revenue_lkr: 512000.0, bar_height_pct: 79, efficiency_rate: "95.1%", top_selling_dish: "Prime Beef Sirloin Medallion", station_lead: "Seafood", required_cooks: 6, rush_peak: "19:00 Mid-Week Dinner (84 orders/hr)", status: "Predicted" }
               ],
               weekly_order_trends: [
                 { week_number: 1, week_label: "Wk 1", period: "01 Jan – 07 Jan", kitchen_dishes: 763, total_orders: 4120, avg_daily_orders: 588.6, wow_growth_pct: 0.0, status: "Historical" },
@@ -4348,14 +5538,21 @@ export default function KitchenStaffDashboard({
             const predWeek = wa.predicted_weekly_orders || defaultWorkloadAnalytics.predicted_weekly_orders;
             const dailyPreds = wa.predicted_daily_orders || defaultWorkloadAnalytics.predicted_daily_orders;
             const weeklyTrends = wa.weekly_order_trends || defaultWorkloadAnalytics.weekly_order_trends;
+            const weeklyWorkloadTrends = weeklyTrends.map((week, index) => {
+              const previousDishes = Number(weeklyTrends[index - 1]?.kitchen_dishes) || 0;
+              const currentDishes = Number(week.kitchen_dishes) || 0;
+              const workloadGrowthPct = previousDishes
+                ? Number((((currentDishes - previousDishes) / previousDishes) * 100).toFixed(1))
+                : null;
+
+              return { ...week, workloadGrowthPct };
+            });
             const dowSeasonality = wa.day_of_week_seasonality || defaultWorkloadAnalytics.day_of_week_seasonality;
             const stationDist = t3m.station_distribution || defaultWorkloadAnalytics.three_month_analysis.station_distribution;
 
-            const maxDailyOrders = Math.max(...dailyPreds.map(d => d.predicted_orders || 0), 1);
-
             return (
               <div className="glass-panel p-6 rounded-2xl space-y-5 border border-emerald-200/80 dark:border-emerald-500/30 bg-gradient-to-br from-emerald-50/30 via-white to-orange-50/20 dark:from-slate-900/95 dark:via-emerald-950/15 dark:to-slate-900/95 shadow-sm">
-                
+
                 {/* Section Header with Mode Toggles */}
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-emerald-100 dark:border-emerald-900/50 pb-4">
                   <div className="flex items-center gap-3">
@@ -4365,16 +5562,13 @@ export default function KitchenStaffDashboard({
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                          3-Month Workload Analytics & Predictive Order Forecasting
+                          Kitchen Workload & Capacity Planning
                         </h3>
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
                           <Database className="h-3 w-3 text-emerald-600" />
                           92 Days Workload CSV Analyzed
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                        Historical workload data ({t3m.date_range}) • Weekly order trend calculation & daily demand predictions
-                      </p>
                     </div>
                   </div>
 
@@ -4382,56 +5576,50 @@ export default function KitchenStaffDashboard({
                   <div className="flex items-center gap-1.5 bg-[#f0f5f2] dark:bg-slate-800 p-1 rounded-xl border border-[#d1ded5] dark:border-slate-700 self-start lg:self-auto overflow-x-auto no-scrollbar">
                     <button
                       onClick={() => setAnalyticsViewTab('daily')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                        analyticsViewTab === 'daily'
-                          ? 'bg-emerald-700 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${analyticsViewTab === 'daily'
+                        ? 'bg-emerald-700 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
                     >
                       <Calendar className="h-3.5 w-3.5" />
-                      <span>Daily Prediction (7 Days)</span>
+                      <span>Daily Kitchen Load (7 Days)</span>
                     </button>
 
                     <button
                       onClick={() => setAnalyticsViewTab('weekly')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                        analyticsViewTab === 'weekly'
-                          ? 'bg-emerald-700 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${analyticsViewTab === 'weekly'
+                        ? 'bg-emerald-700 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
                     >
                       <TrendingUp className="h-3.5 w-3.5" />
-                      <span>Weekly Trends & Forecast</span>
+                      <span>Weekly Station Workload</span>
                     </button>
 
                     <button
                       onClick={() => setAnalyticsViewTab('summary')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                        analyticsViewTab === 'summary'
-                          ? 'bg-emerald-700 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${analyticsViewTab === 'summary'
+                        ? 'bg-emerald-700 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
                     >
                       <Layers className="h-3.5 w-3.5" />
-                      <span>3-Month Workload Summary</span>
+                      <span>3-Month Production Summary</span>
                     </button>
                   </div>
                 </div>
 
                 {/* 4 Summary KPI Cards */}
+                {analyticsViewTab === 'daily' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div className="p-3.5 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-bold uppercase">
                       <span>3-Month Workload Analyzed</span>
-                      <span className="p-1 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-600">92 Days</span>
                     </div>
                     <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">
                       {t3m.total_raw_line_items?.toLocaleString() || "13,642"}
                       <span className="text-xs font-bold text-slate-500 ml-1.5">items ({t3m.total_kitchen_food_dishes?.toLocaleString() || "7,223"} dishes)</span>
                     </div>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                      Date Range: <span className="font-semibold text-slate-700 dark:text-slate-300">{t3m.date_range}</span>
-                    </p>
                   </div>
 
                   <div className="p-3.5 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
@@ -4441,7 +5629,7 @@ export default function KitchenStaffDashboard({
                     </div>
                     <div className="text-2xl font-black text-orange-600 dark:text-orange-400 mt-1">
                       {t3m.avg_daily_kitchen_dishes || "78.5"}
-                      <span className="text-xs font-bold text-slate-500 ml-1.5">dishes (~425 orders)</span>
+                      <span className="text-xs font-bold text-slate-500 ml-1.5">dishes / day</span>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
                       Peak Historical Day: <span className="font-bold text-rose-600">{t3m.peak_day_dishes || 163} dishes</span>
@@ -4450,14 +5638,14 @@ export default function KitchenStaffDashboard({
 
                   <div className="p-3.5 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-bold uppercase">
-                      <span>Expected Orders Per Week</span>
+                      <span>Projected Weekly Kitchen Output</span>
                       <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-black">
-                        +{predWeek.weekly_growth_pct}% WoW
+                        7-day plan
                       </span>
                     </div>
                     <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1">
-                      {predWeek.expected_total_orders?.toLocaleString() || "3,140"}
-                      <span className="text-xs font-bold text-slate-500 ml-1.5">orders ({predWeek.expected_kitchen_dishes || 582} dishes)</span>
+                      {predWeek.expected_kitchen_dishes?.toLocaleString() || "582"}
+                      <span className="text-xs font-bold text-slate-500 ml-1.5">kitchen dishes</span>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
                       Projected Kitchen Load: <span className="font-bold text-emerald-700 dark:text-emerald-400">~{Math.round((predWeek.expected_kitchen_dishes || 582) / 7)} dishes/day avg</span>
@@ -4467,19 +5655,19 @@ export default function KitchenStaffDashboard({
                   <div className="p-3.5 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-bold uppercase">
                       <span>Kitchen Capacity Forecast</span>
-                      <span className="p-1 rounded-md bg-purple-50 dark:bg-purple-950 text-purple-600">Model: RF</span>
                     </div>
                     <div className="text-2xl font-black text-purple-700 dark:text-purple-400 mt-1">
                       {predWeek.recommended_full_time_cooks || 7}
                       <span className="text-xs font-bold text-slate-500 ml-1.5">Cooks Required</span>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                      Weekly Cook Hours: <span className="font-bold">{predWeek.recommended_cook_hours_weekly || 336} hrs</span> • {predWeek.confidence_level_pct || "94.6"}% Conf.
+                      Weekly Cook Hours: <span className="font-bold">{predWeek.recommended_cook_hours_weekly || 336} hrs</span>
                     </p>
                   </div>
                 </div>
+                )}
 
-                {/* VIEW 1: DAILY PREDICTION (7 DAYS) & REAL-TIME TODAY INTAKE */}
+                {/* VIEW 1: DAILY KITCHEN LOAD (7 DAYS) & TODAY'S OUTPUT */}
                 {analyticsViewTab === 'daily' && (
                   <div className="space-y-4 pt-1">
                     {/* Header with Live Status & Test Button */}
@@ -4487,24 +5675,13 @@ export default function KitchenStaffDashboard({
                       <div>
                         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                           <Calendar className="h-3.5 w-3.5 text-emerald-600" />
-                          Daily Workload & Expected Order Breakdown (7 Days):
+                          Daily Kitchen Output & Staffing Load (7 Days):
                         </h4>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                          Predictive daily order volume & real-time intake tracking across Morning, Lunch, and Evening meal periods
-                        </p>
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <button
-                          onClick={handleSimulateQuickOrder}
-                          title="Click to simulate an arriving customer order in real-time"
-                          className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300 font-bold text-[11px] flex items-center gap-1.5 transition-all border border-emerald-300 dark:border-emerald-700 cursor-pointer shadow-2xs hover:scale-102"
-                        >
-                          <Zap className="h-3 w-3 text-emerald-600 animate-bounce" />
-                          <span>+ Simulate Live Incoming Order</span>
-                        </button>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                          Expected Daily Avg: ~448 orders/day
+                          Forecast Daily Output: ~{Math.round(dailyPreds.reduce((acc, d) => acc + (d.predicted_kitchen_dishes || 0), 0) / Math.max(1, dailyPreds.length))} dishes/day
                         </span>
                       </div>
                     </div>
@@ -4520,42 +5697,39 @@ export default function KitchenStaffDashboard({
                           <div>
                             <div className="flex items-center gap-2">
                               <h5 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                                Today's Real-Time Order Intake vs Expected Demand
+                                Today's Kitchen Output vs Planned Production
                               </h5>
                               <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-black flex items-center gap-1 border border-emerald-300 dark:border-emerald-800">
                                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
                                 Real-Time Active
                               </span>
                             </div>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                              Live order stream syncing every 4s • Tracking orders received so far today vs 3-month predicted target
-                            </p>
                           </div>
                         </div>
 
                         {/* Today's Dual Comparison Stats */}
                         <div className="flex items-center gap-3">
                           <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-emerald-300/80 dark:border-emerald-700/60 shadow-2xs text-right">
-                            <div className="text-[10px] uppercase font-bold text-slate-400">Actual Received Today</div>
+                            <div className="text-[10px] uppercase font-bold text-slate-400">Dishes Prepared Today</div>
                             <div className="text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono flex items-center justify-end gap-1">
-                              <span>{todayMealStats.totalActualToday}</span>
-                              <span className="text-[11px] font-bold text-slate-500 font-sans">orders</span>
+                              <span>{todayMealStats.totalDishesToday}</span>
+                              <span className="text-[11px] font-bold text-slate-500 font-sans">dishes</span>
                             </div>
                           </div>
 
                           <div className="text-slate-300 dark:text-slate-700 font-bold text-lg">/</div>
 
                           <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
-                            <div className="text-[10px] uppercase font-bold text-slate-400">Predicted Target</div>
+                            <div className="text-[10px] uppercase font-bold text-slate-400">Planned Daily Output</div>
                             <div className="text-lg font-black text-slate-800 dark:text-slate-200 font-mono">
-                              {todayMealStats.predictedToday} <span className="text-[11px] font-bold text-slate-500 font-sans">orders</span>
+                              {todayMealStats.predictedDishesToday} <span className="text-[11px] font-bold text-slate-500 font-sans">dishes</span>
                             </div>
                           </div>
 
                           <div className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 shadow-2xs text-center">
                             <div className="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-300">Fulfillment</div>
                             <div className="text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono">
-                              {todayMealStats.progressPct}%
+                              {todayMealStats.dishProgressPct}%
                             </div>
                           </div>
                         </div>
@@ -4565,16 +5739,16 @@ export default function KitchenStaffDashboard({
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="font-bold text-slate-700 dark:text-slate-300">
-                            Daily Target Fulfillment Progress ({todayMealStats.totalActualToday} of {todayMealStats.predictedToday} expected orders)
+                            Production Target Progress ({todayMealStats.totalDishesToday} of {todayMealStats.predictedDishesToday} planned dishes)
                           </span>
                           <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
-                            {todayMealStats.progressPct}% • {todayMealStats.totalDishesToday} kitchen food dishes cooked
+                            {todayMealStats.dishProgressPct}% • kitchen dishes prepared
                           </span>
                         </div>
                         <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden p-0.5">
                           <div
                             className="bg-gradient-to-r from-emerald-500 to-teal-500 h-full rounded-full transition-all duration-700 shadow-xs"
-                            style={{ width: `${todayMealStats.progressPct}%` }}
+                            style={{ width: `${todayMealStats.dishProgressPct}%` }}
                           />
                         </div>
                       </div>
@@ -4584,7 +5758,7 @@ export default function KitchenStaffDashboard({
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                             <Utensils className="h-3 w-3 text-emerald-600" />
-                            Meal Period Breakdown (Actual Orders Received):
+                            Shift Output Breakdown (Kitchen Dishes):
                           </span>
                           <span className="text-[10px] text-slate-400 font-medium">
                             Categorized automatically by order receipt timestamp
@@ -4595,11 +5769,10 @@ export default function KitchenStaffDashboard({
                           {todayMealStats.periods.map(period => (
                             <div
                               key={period.key}
-                              className={`p-3 rounded-xl border transition-all ${
-                                period.isCurrent
-                                  ? 'bg-white dark:bg-slate-900 border-2 border-emerald-500 ring-2 ring-emerald-500/10 shadow-sm'
-                                  : 'bg-white/80 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 hover:border-slate-300'
-                              }`}
+                              className={`p-3 rounded-xl border transition-all ${period.isCurrent
+                                ? 'bg-white dark:bg-slate-900 border-2 border-emerald-500 ring-2 ring-emerald-500/10 shadow-sm'
+                                : 'bg-white/80 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                                }`}
                             >
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2">
@@ -4612,13 +5785,12 @@ export default function KitchenStaffDashboard({
                                   </div>
                                 </div>
                                 <span
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                                    period.status === 'Active Now'
-                                      ? 'bg-emerald-600 text-white animate-pulse'
-                                      : period.status === 'Completed'
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${period.status === 'Active Now'
+                                    ? 'bg-emerald-600 text-white animate-pulse'
+                                    : period.status === 'Completed'
                                       ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                                       : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
-                                  }`}
+                                    }`}
                                 >
                                   {period.status}
                                 </span>
@@ -4627,13 +5799,13 @@ export default function KitchenStaffDashboard({
                               <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
                                 <div>
                                   <div className="text-xl font-mono font-black text-slate-900 dark:text-white">
-                                    {period.orders}{' '}
-                                    <span className="text-[11px] font-semibold text-slate-500 font-sans">orders</span>
+                                    {period.dishes}{' '}
+                                    <span className="text-[11px] font-semibold text-slate-500 font-sans">dishes</span>
                                   </div>
                                 </div>
                                 <div className="text-right">
                                   <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                                    {todayMealStats.totalActualToday > 0 ? Math.round((period.orders / todayMealStats.totalActualToday) * 100) : 0}%
+                                    {todayMealStats.totalDishesToday > 0 ? Math.round((period.dishes / todayMealStats.totalDishesToday) * 100) : 0}%
                                   </span>
                                   <span className="text-[9px] text-slate-400 block">of day's total</span>
                                 </div>
@@ -4644,13 +5816,13 @@ export default function KitchenStaffDashboard({
                       </div>
                     </div>
 
-                    {/* Demand-Driven 3-Day Kitchen Staff Allocation & Item-Level Preparation Sizing */}
+                    {/* Forecast-Informed 3-Day Kitchen Workload & Staff Allocation */}
                     {(() => {
                       const activeDayAllocation = threeDayStaffAllocationData.find(d => d.id === selected3DayTab) || threeDayStaffAllocationData[0];
                       const stationKeys = ["Seafood", "Pizza", "Cold Salad", "Dessert", "Beverages"];
-                      
+
                       const filteredTableItems = (activeDayAllocation?.items || []).filter(item => {
-                        const matchesSearch = !demandItemSearch || 
+                        const matchesSearch = !demandItemSearch ||
                           item.name.toLowerCase().includes(demandItemSearch.toLowerCase()) ||
                           (item.category && item.category.toLowerCase().includes(demandItemSearch.toLowerCase()));
                         const matchesStation = demandStationFilter === 'all' || item.station === demandStationFilter;
@@ -4668,204 +5840,375 @@ export default function KitchenStaffDashboard({
                                     <ChefHat className="h-4 w-4" />
                                   </span>
                                   <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
-                                    Item-Level Demand Sizing & 3-Day Kitchen Staff Allocation
+                                    3-Day Kitchen Workload & Staff Optimization Plan
                                   </h3>
                                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                                    Connected to Demand Forecasting
+                                    Staff plan from projected prep volumes
                                   </span>
                                 </div>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1">
-                                  Exact shift prep sizing, safety buffers, and station chef assignments computed dynamically for <b>Today</b>, <b>Tomorrow</b>, and <b>Day After Tomorrow</b>.
-                                </p>
                               </div>
 
-                              {/* 3-Day Selector Buttons */}
-                              <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 shadow-inner">
-                                {threeDayStaffAllocationData.map(dayCfg => {
-                                  const isActive = selected3DayTab === dayCfg.id;
-                                  return (
-                                    <button
-                                      key={dayCfg.id}
-                                      onClick={() => setSelected3DayTab(dayCfg.id)}
-                                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                                        isActive
-                                          ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-500/20'
-                                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
-                                      }`}
-                                    >
-                                      <Calendar className="h-3.5 w-3.5 shrink-0" />
-                                      <span className="text-left font-bold">{dayCfg.dayLabel}</span>
-                                      <span className={`px-1.5 py-0.5 rounded font-mono flex flex-col items-center justify-center text-center leading-none min-w-[34px] ${
-                                        isActive ? 'bg-emerald-700/90 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                                      }`}>
-                                        <span className="font-extrabold text-[11px] leading-tight">{dayCfg.dayNum}</span>
-                                        <span className="text-[9px] uppercase font-semibold leading-tight">{dayCfg.monthStr}</span>
-                                        <span className="text-[8px] leading-tight opacity-80">{dayCfg.yearStr}</span>
-                                      </span>
-                                    </button>
-                                  );
-                                })}
+                              {/* 3-Day Selector Buttons with Year Header */}
+                              <div className="flex flex-col items-start lg:items-end gap-1.5">
+                                <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/90 dark:bg-slate-800/90 border border-emerald-200 dark:border-slate-700 text-[11px] font-extrabold text-slate-700 dark:text-slate-200 shadow-2xs">
+                                  <Calendar className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                  <span>{activeDayAllocation?.yearStr || threeDayStaffAllocationData[0]?.yearStr || new Date().getFullYear()}</span>
+                                </div>
+
+                                <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-gradient-to-r from-emerald-50/80 via-sky-50/70 to-violet-50/80 dark:from-slate-900 dark:via-slate-800/90 dark:to-slate-900 border border-emerald-200/70 dark:border-slate-700/80 shadow-xs flex-wrap sm:flex-nowrap">
+                                  {threeDayStaffAllocationData.map((dayCfg, idx) => {
+                                    const isActive = selected3DayTab === dayCfg.id;
+                                    const dayThemes = [
+                                      {
+                                        active: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white border-emerald-400 shadow-sm shadow-emerald-500/25',
+                                        idle: 'bg-emerald-50/90 text-emerald-800 border-emerald-200/80 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60 dark:hover:bg-emerald-900/50',
+                                        dateIdle: 'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+                                      },
+                                      {
+                                        active: 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white border-sky-400 shadow-sm shadow-sky-500/25',
+                                        idle: 'bg-sky-50/90 text-sky-800 border-sky-200/80 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60 dark:hover:bg-sky-900/50',
+                                        dateIdle: 'bg-sky-100/90 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200'
+                                      },
+                                      {
+                                        active: 'bg-gradient-to-r from-violet-500 to-purple-500 text-white border-violet-400 shadow-sm shadow-violet-500/25',
+                                        idle: 'bg-violet-50/90 text-violet-800 border-violet-200/80 hover:bg-violet-100 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800/60 dark:hover:bg-violet-900/50',
+                                        dateIdle: 'bg-violet-100/90 text-violet-800 dark:bg-violet-900/60 dark:text-violet-200'
+                                      }
+                                    ];
+                                    const theme = dayThemes[idx % dayThemes.length];
+
+                                    return (
+                                      <button
+                                        key={dayCfg.id}
+                                        onClick={() => setSelected3DayTab(dayCfg.id)}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${isActive ? theme.active : theme.idle
+                                          }`}
+                                      >
+                                        <Calendar className="h-3.5 w-3.5 shrink-0" />
+                                        <span className="text-left font-bold whitespace-nowrap">{dayCfg.dayLabel}</span>
+                                        <span className={`px-2 py-0.5 rounded-lg font-mono flex flex-col items-center justify-center text-center leading-none min-w-[34px] ${isActive ? 'bg-white/20 text-white' : theme.dateIdle
+                                          }`}>
+                                          <span className="text-[9px] uppercase font-bold leading-tight">{dayCfg.monthStr}</span>
+                                          <span className="font-extrabold text-xs leading-tight">{dayCfg.dayNum}</span>
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               </div>
                             </div>
 
-                            {/* Selected Day KPI & Context Pills Banner */}
+                            {/* Selected Day Kitchen Staffing & Efficiency KPI Banner */}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
                               <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
-                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">Predicted Demand</span>
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">Incoming Kitchen Load (Input)</span>
                                 <div className="text-lg font-black text-slate-900 dark:text-white font-mono mt-0.5">
-                                  {activeDayAllocation.totalPortionsDemand} <span className="text-xs font-normal text-slate-500">portions</span>
-                                </div>
-                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                  {activeDayAllocation.targetConfidence} Model Confidence
-                                </span>
-                              </div>
-
-                              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
-                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">Prep Target + Safety Buffer</span>
-                                <div className="text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono mt-0.5">
                                   {activeDayAllocation.totalPortionsPrep} <span className="text-xs font-normal text-slate-500">portions</span>
                                 </div>
-                                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400">
-                                  +{activeDayAllocation.totalBufferPortions} buffer (prevents stockout)
+                                <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-400">
+                                  Est. ~{activeDayAllocation.totalKitchenHours} cook hrs required
                                 </span>
                               </div>
 
                               <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
-                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">Scheduled Kitchen Staff</span>
-                                <div className="text-lg font-black text-slate-900 dark:text-white font-mono mt-0.5">
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">Scheduled Kitchen Workforce</span>
+                                <div className="text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono mt-0.5">
                                   {activeDayAllocation.totalCooksCount} <span className="text-xs font-normal text-slate-500">chefs & assistants</span>
                                 </div>
-                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                  Across 5 active kitchen stations
+                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                  ☀️ {activeDayAllocation.totalDayChefs} Day • 🌙 {activeDayAllocation.totalEveningChefs} Evening shifts
                                 </span>
                               </div>
 
                               <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
-                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">Weather & Shift Context</span>
-                                <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate mt-0.5" title={activeDayAllocation.weather}>
-                                  ⛅ {activeDayAllocation.weather}
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">Balanced Load / Cook</span>
+                                <div className="text-lg font-black text-slate-900 dark:text-white font-mono mt-0.5">
+                                  ~{activeDayAllocation.avgPortionsPerCook} <span className="text-xs font-normal text-slate-500">portions/cook</span>
                                 </div>
-                                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate block" title={activeDayAllocation.weatherImpact}>
-                                  {activeDayAllocation.weatherImpact}
+                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                  Range: {activeDayAllocation.minLoadPerCook}–{activeDayAllocation.maxLoadPerCook} across 5 stations
+                                </span>
+                              </div>
+
+                              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">Team Efficiency & Skill Fit</span>
+                                <div className="text-lg font-black text-violet-700 dark:text-violet-400 font-mono mt-0.5">
+                                  {activeDayAllocation.avgTeamEfficiency}% <span className="text-xs font-normal text-slate-500">avg eff.</span>
+                                </div>
+                                <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                                  Avg Skill Fit: {activeDayAllocation.avgMatchedSkill}/5★ • 5 Leads
                                 </span>
                               </div>
                             </div>
                           </div>
 
-                          {/* 5-Station Staff Allocation Cards Grid */}
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                                <Users className="h-3.5 w-3.5 text-emerald-600" />
-                                Station Staff Allocation for {activeDayAllocation.daySinhala} ({activeDayAllocation.shiftHighlight}):
-                              </span>
-                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                                5 Kitchen Stations • {activeDayAllocation.totalCooksCount} Chefs Allocated
-                              </span>
-                            </div>
+                          {/* 5-Station Staff Allocation Cards Grid (Top-Aligned, Shift-Grouped & Expandable) */}
+                          <div className="space-y-2.5">
+                            {(() => {
+                              const anyExpandable = stationKeys.some(st => (activeDayAllocation.stationChefs[st] || []).length > 4);
+                              const allExpanded = anyExpandable && stationKeys.every(st => (activeDayAllocation.stationChefs[st] || []).length <= 4 || expandedChefStations[st]);
+                              const stationCardThemes = {
+                                "Seafood": {
+                                  card: "border-sky-200/80 dark:border-sky-900/60 hover:border-sky-400 dark:hover:border-sky-500",
+                                  badge: "bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/70"
+                                },
+                                "Pizza": {
+                                  card: "border-orange-200/80 dark:border-orange-900/60 hover:border-orange-400 dark:hover:border-orange-500",
+                                  badge: "bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 border border-orange-200/80 dark:border-orange-800/70"
+                                },
+                                "Cold Salad": {
+                                  card: "border-emerald-200/80 dark:border-emerald-900/60 hover:border-emerald-400 dark:hover:border-emerald-500",
+                                  badge: "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70"
+                                },
+                                "Dessert": {
+                                  card: "border-pink-200/80 dark:border-pink-900/60 hover:border-pink-400 dark:hover:border-pink-500",
+                                  badge: "bg-pink-50 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300 border border-pink-200/80 dark:border-pink-800/70"
+                                },
+                                "Beverages": {
+                                  card: "border-violet-200/80 dark:border-violet-900/60 hover:border-violet-400 dark:hover:border-violet-500",
+                                  badge: "bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/70"
+                                }
+                              };
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-                              {stationKeys.map(stName => {
-                                const load = activeDayAllocation.stationLoads[stName] || { portions: 0, prep: 0, buffer: 0, icon: "🍳", color: "#0284c7" };
-                                const chefs = activeDayAllocation.stationChefs[stName] || [];
-                                const prepPerCook = chefs.length > 0 ? Math.round(load.prep / chefs.length) : load.prep;
-
-                                return (
-                                  <div
-                                    key={stName}
-                                    className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-[#d7e5dc] dark:border-slate-800 hover:border-emerald-500 dark:hover:border-emerald-500 transition-all shadow-sm flex flex-col justify-between space-y-3"
-                                  >
-                                    {/* Station Card Header */}
-                                    <div>
-                                      <div className="flex items-center justify-between">
-                                        <span className="font-extrabold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                                          <span className="text-base">{load.icon}</span>
-                                          <span>{stName}</span>
-                                        </span>
-                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
-                                          {chefs.length} {chefs.length === 1 ? 'cook' : 'cooks'}
-                                        </span>
-                                      </div>
-
-                                      {/* Station Portions Progress */}
-                                      <div className="mt-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
-                                        <div className="flex items-baseline justify-between text-[11px]">
-                                          <span className="text-slate-500 font-medium">Prep Target:</span>
-                                          <span className="font-mono font-black text-slate-900 dark:text-white">
-                                            {load.prep} <span className="text-[10px] font-normal text-slate-400">portions</span>
-                                          </span>
-                                        </div>
-                                        <div className="flex items-baseline justify-between text-[10px] text-slate-400 mt-0.5">
-                                          <span>Demand: {load.portions}</span>
-                                          <span className="text-amber-700 dark:text-amber-400 font-bold">+{load.buffer} buffer</span>
-                                        </div>
-                                        <div className="mt-1.5 text-[10px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center justify-between border-t border-slate-200/60 dark:border-slate-800 pt-1">
-                                          <span>Load / Cook:</span>
-                                          <span className="font-mono font-black">~{prepPerCook} portions</span>
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    {/* Assigned Chefs List */}
-                                    <div className="space-y-1.5">
-                                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                                        Allocated Chefs:
+                              return (
+                                <>
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                                      <Users className="h-3.5 w-3.5 text-emerald-600" />
+                                      Station Staff Allocation for {activeDayAllocation.daySinhala} ({activeDayAllocation.shiftHighlight}):
+                                    </span>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                                        5 Kitchen Stations • {activeDayAllocation.totalCooksCount} Chefs Allocated
                                       </span>
-                                      <div className="space-y-1.5">
-                                        {chefs.map((chef, cIdx) => (
-                                          <div
-                                            key={cIdx}
-                                            className={`p-1.5 rounded-lg border text-left transition-all ${
-                                              chef.isLead
-                                                ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800'
-                                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                                      {anyExpandable && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = {};
+                                            stationKeys.forEach(st => {
+                                              next[st] = !allExpanded;
+                                            });
+                                            setExpandedChefStations(next);
+                                          }}
+                                          className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition-colors flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <span>{allExpanded ? 'Compact View' : 'Expand All Chefs'}</span>
+                                          <ChevronDown className={`h-3 w-3 transition-transform ${allExpanded ? 'rotate-180' : ''}`} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 items-start">
+                                    {stationKeys.map(stName => {
+                                      const load = activeDayAllocation.stationLoads[stName] || { portions: 0, prep: 0, buffer: 0, icon: "🍳", color: "#0284c7" };
+                                      const chefs = activeDayAllocation.stationChefs[stName] || [];
+                                      const prepPerCook = chefs.length > 0 ? Math.round(load.prep / chefs.length) : load.prep;
+                                      const stTheme = stationCardThemes[stName] || stationCardThemes["Seafood"];
+
+                                      const allDayChefs = chefs.filter(c => c.shiftGroup === 'day');
+                                      const allEveningChefs = chefs.filter(c => c.shiftGroup !== 'day');
+
+                                      const COMPACT_LIMIT = 4;
+                                      const isExpanded = Boolean(expandedChefStations[stName]);
+                                      const hasHiddenChefs = chefs.length > COMPACT_LIMIT;
+
+                                      let visibleChefs = chefs;
+                                      if (!isExpanded && hasHiddenChefs) {
+                                        // Balanced preview showing Lead + both Day & Evening shift representatives
+                                        const pickedIds = new Set();
+                                        const preview = [];
+                                        const addChef = (c) => {
+                                          if (!c || pickedIds.has(c.id)) return;
+                                          pickedIds.add(c.id);
+                                          preview.push(c);
+                                        };
+                                        addChef(chefs.find(c => c.isLead));
+                                        allDayChefs.slice(0, 2).forEach(addChef);
+                                        allEveningChefs.slice(0, 2).forEach(addChef);
+                                        for (const c of chefs) {
+                                          if (preview.length >= COMPACT_LIMIT) break;
+                                          addChef(c);
+                                        }
+                                        visibleChefs = preview.slice(0, COMPACT_LIMIT);
+                                      }
+
+                                      const visibleDayChefs = visibleChefs.filter(c => c.shiftGroup === 'day');
+                                      const visibleEveningChefs = visibleChefs.filter(c => c.shiftGroup !== 'day');
+                                      const hiddenCount = Math.max(0, chefs.length - visibleChefs.length);
+
+                                      const renderChefItem = (chef, cIdx) => (
+                                        <div
+                                          key={chef.id || cIdx}
+                                          className={`p-1.5 rounded-lg border text-left transition-all ${chef.isLead
+                                            ? 'bg-emerald-50/75 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800'
+                                            : 'bg-slate-50/60 dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'
                                             }`}
-                                          >
-                                            <div className="flex items-center justify-between">
-                                              <span className="font-extrabold text-[11px] text-slate-900 dark:text-white flex items-center gap-1">
-                                                {chef.isLead && <Star className="h-3 w-3 text-amber-600 fill-amber-600" />}
-                                                {chef.name}
+                                        >
+                                          <div className="flex items-center justify-between gap-1">
+                                            <span className="font-extrabold text-[11px] text-slate-900 dark:text-white flex items-center gap-1 min-w-0">
+                                              {chef.isLead && <Star className="h-3 w-3 shrink-0 text-amber-500 fill-amber-500" />}
+                                              <span className="truncate">{chef.name}</span>
+                                              {chef.isReallocated && (
+                                                <span className="text-[8px] font-black px-1 py-0 rounded bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300 shrink-0">
+                                                  AI
+                                                </span>
+                                              )}
+                                            </span>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              <span
+                                                title={`Matched ${stName} Skill Rating: ${chef.stationSkill || 4}/5`}
+                                                className="text-[9px] font-bold px-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60 font-mono"
+                                              >
+                                                {chef.stationSkill || 4}★
                                               </span>
                                               <span className="text-[9px] font-bold px-1 rounded bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 font-mono">
                                                 {chef.eff}
                                               </span>
                                             </div>
-                                            <div className="text-[9px] text-slate-500 dark:text-slate-400 font-medium truncate mt-0.5">
+                                          </div>
+                                          <div className="flex items-center justify-between gap-1 text-[9px] mt-0.5">
+                                            <span className="text-slate-500 dark:text-slate-400 font-medium truncate">
                                               {chef.role}
-                                            </div>
-                                            <div className="text-[9px] font-mono text-slate-400 flex items-center gap-1 mt-0.5">
+                                            </span>
+                                            <span className="font-mono text-slate-400 flex items-center gap-0.5 shrink-0">
                                               <Clock className="h-2.5 w-2.5 text-slate-400" />
                                               <span>{chef.shift}</span>
+                                            </span>
+                                          </div>
+                                        </div>
+                                      );
+
+                                      return (
+                                        <div
+                                          key={stName}
+                                          className={`p-3.5 rounded-xl bg-white dark:bg-slate-900 border ${stTheme.card} transition-all shadow-sm flex flex-col justify-start space-y-2.5`}
+                                        >
+                                          {/* Station Card Header */}
+                                          <div>
+                                            <div className="flex items-center justify-between gap-1">
+                                              <span className="font-extrabold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
+                                                <span className="text-base">{load.icon}</span>
+                                                <span>{stName}</span>
+                                              </span>
+                                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full font-mono ${stTheme.badge}`}>
+                                                {chefs.length} {chefs.length === 1 ? 'cook' : 'cooks'}
+                                              </span>
+                                            </div>
+
+                                            {/* Station Operational Workload */}
+                                            <div className="mt-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
+                                              <div className="flex items-baseline justify-between text-[11px]">
+                                                <span className="text-slate-500 font-medium">Station Workload:</span>
+                                                <span className="font-mono font-black text-slate-900 dark:text-white">
+                                                  {load.prep} <span className="text-[10px] font-normal text-slate-400">portions</span>
+                                                </span>
+                                              </div>
+                                              <div className="flex items-baseline justify-between text-[10px] text-slate-400 mt-0.5">
+                                                <span>Share: {load.sharePct}% of kitchen</span>
+                                                <span className="text-sky-700 dark:text-sky-400 font-bold">~{load.estHours} cook hrs</span>
+                                              </div>
+                                              <div className="mt-1.5 text-[10px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center justify-between border-t border-slate-200/60 dark:border-slate-800 pt-1">
+                                                <span>Load / Cook:</span>
+                                                <span className="font-mono font-black">~{prepPerCook} portions</span>
+                                              </div>
+                                            </div>
+
+                                            {/* Shift Coverage Summary Strip */}
+                                            <div className="mt-1.5 flex items-center justify-between text-[9px] font-bold px-2 py-1 rounded-md bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 text-slate-600 dark:text-slate-300">
+                                              <span className="flex items-center gap-1">
+                                                <Sun className="h-2.5 w-2.5 text-amber-500" />
+                                                Day: {allDayChefs.length}
+                                              </span>
+                                              <span className="text-slate-300 dark:text-slate-600">|</span>
+                                              <span className="flex items-center gap-1">
+                                                <Moon className="h-2.5 w-2.5 text-indigo-500" />
+                                                Evening: {allEveningChefs.length}
+                                              </span>
                                             </div>
                                           </div>
-                                        ))}
-                                      </div>
-                                    </div>
+
+                                          {/* Top-Aligned, Shift-Grouped Assigned Chefs List */}
+                                          <div className="space-y-2">
+                                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                                              Allocated Chefs:
+                                            </span>
+
+                                            {visibleDayChefs.length > 0 && (
+                                              <div className="space-y-1">
+                                                <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400 px-0.5">
+                                                  <span className="flex items-center gap-1">
+                                                    <Sun className="h-2.5 w-2.5 text-amber-500" />
+                                                    Day Shift
+                                                  </span>
+                                                  <span className="font-mono text-slate-400">{allDayChefs.length}</span>
+                                                </div>
+                                                <div className="space-y-1">
+                                                  {visibleDayChefs.map(renderChefItem)}
+                                                </div>
+                                              </div>
+                                            )}
+
+                                            {visibleEveningChefs.length > 0 && (
+                                              <div className="space-y-1">
+                                                <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-400 px-0.5">
+                                                  <span className="flex items-center gap-1">
+                                                    <Moon className="h-2.5 w-2.5 text-indigo-500" />
+                                                    Evening / Peak
+                                                  </span>
+                                                  <span className="font-mono text-slate-400">{allEveningChefs.length}</span>
+                                                </div>
+                                                <div className="space-y-1">
+                                                  {visibleEveningChefs.map(renderChefItem)}
+                                                </div>
+                                              </div>
+                                            )}
+
+                                            {hasHiddenChefs && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setExpandedChefStations(prev => ({
+                                                  ...prev,
+                                                  [stName]: !prev[stName]
+                                                }))}
+                                                className="w-full py-1 px-2 rounded-lg text-[10px] font-bold bg-slate-100 hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-950/40 text-slate-700 hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-300 border border-slate-200/80 dark:border-slate-700 transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                              >
+                                                <span>{isExpanded ? 'Show fewer' : `Show +${hiddenCount} more chefs`}</span>
+                                                <ChevronDown className={`h-3 w-3 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
                                   </div>
-                                );
-                              })}
-                            </div>
+                                </>
+                              );
+                            })()}
                           </div>
 
-                          {/* Item-Level Kitchen Preparation Sizing Table (From Demand Forecasting) */}
+                          {/* Station Task Load & Chef Execution Mapping (Component 2 Operational Breakdown) */}
                           <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm space-y-3">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#e2ece5] dark:border-slate-800 pb-3">
                               <div>
                                 <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                                   <ChefHat className="h-4 w-4 text-emerald-600" />
-                                  Item-Level Kitchen Preparation Sizing Table ({activeDayAllocation.daySinhala})
+                                  Station Task Load & Chef Execution Mapping ({activeDayAllocation.daySinhala})
                                 </h4>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                                  ML-forecasted portions, batch prep guidance & safety buffers linked to station chef workloads
+                                  Converts projected prep volumes into station cook-time, shift coverage, and staff assignments
                                 </p>
                               </div>
 
                               <div className="flex items-center gap-2">
                                 <button
                                   onClick={() => setShowItemPrepTable(!showItemPrepTable)}
-                                  className="px-2.5 py-1 text-xs font-bold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
+                                  title={showItemPrepTable ? 'Hide Table' : 'Show Table'}
+                                  aria-label={showItemPrepTable ? 'Hide Table' : 'Show Table'}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer flex items-center justify-center transition-colors"
                                 >
-                                  {showItemPrepTable ? 'Hide Table' : 'Show Table'}
+                                  {showItemPrepTable ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                 </button>
                               </div>
                             </div>
@@ -4879,11 +6222,10 @@ export default function KitchenStaffDashboard({
                                       <button
                                         key={st}
                                         onClick={() => setDemandStationFilter(st)}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                                          demandStationFilter === st
-                                            ? 'bg-emerald-600 text-white shadow-sm'
-                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                        }`}
+                                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${demandStationFilter === st
+                                          ? 'bg-emerald-600 text-white shadow-sm'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                          }`}
                                       >
                                         {st === 'all' ? 'All Stations' : st}
                                       </button>
@@ -4894,7 +6236,7 @@ export default function KitchenStaffDashboard({
                                     <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                                     <input
                                       type="text"
-                                      placeholder="Filter menu dishes..."
+                                      placeholder="Search"
                                       value={demandItemSearch}
                                       onChange={e => setDemandItemSearch(e.target.value)}
                                       className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
@@ -4907,84 +6249,92 @@ export default function KitchenStaffDashboard({
                                   <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
                                     <thead className="bg-[#f4f8f5] dark:bg-slate-950 text-slate-800 dark:text-slate-300 uppercase font-bold border-b border-slate-200 dark:border-slate-800">
                                       <tr>
-                                        <th className="py-2.5 px-3">Menu Dish</th>
-                                        <th className="py-2.5 px-2.5">Kitchen Station</th>
-                                        <th className="py-2.5 px-3">Predicted Demand</th>
-                                        <th className="py-2.5 px-3">Prep Guidance</th>
-                                        <th className="py-2.5 px-2.5">Safety Buffer</th>
-                                        <th className="py-2.5 px-3">Allocated Station Chefs</th>
-                                        <th className="py-2.5 px-2.5 text-center">Status</th>
+                                        <th className="py-2.5 px-3">Kitchen Task / Dish</th>
+                                        <th className="py-2.5 px-3">Workload Portions</th>
+                                        <th className="py-2.5 px-3">Est. Cook Time</th>
+                                        <th className="py-2.5 px-3">Lead & Shift Coverage</th>
+                                        <th className="py-2.5 px-3">Assigned Dish Cooks (Rotated)</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
                                       {filteredTableItems.length === 0 ? (
                                         <tr>
-                                          <td colSpan={7} className="py-6 text-center text-slate-400 italic">
-                                            No dishes match your filter criteria.
+                                          <td colSpan={5} className="py-6 text-center text-slate-400 italic">
+                                            No kitchen tasks match your filter criteria.
                                           </td>
                                         </tr>
                                       ) : (
                                         filteredTableItems.map(item => {
                                           const chefs = activeDayAllocation.stationChefs[item.station] || [];
+                                          const dishCooks = (item.assignedCooks && item.assignedCooks.length > 0) ? item.assignedCooks : chefs;
+                                          const leadChef = chefs.find(c => c.isLead) || chefs[0];
+                                          const dayCooks = chefs.filter(c => c.shiftGroup === 'day').length;
+                                          const eveCooks = chefs.filter(c => c.shiftGroup !== 'day').length;
+
                                           return (
                                             <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                                               <td className="py-2.5 px-3">
                                                 <div className="font-bold text-slate-900 dark:text-white text-xs">{item.name}</div>
-                                                <div className="flex items-center gap-2 mt-0.5">
-                                                  <span className="text-[10px] text-slate-400 font-mono">LKR {Number(item.price || 1200).toFixed(2)}</span>
-                                                  <span className="text-[9px] text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950/60 px-1 py-0.2 rounded border border-emerald-200 dark:border-emerald-800">
-                                                    {item.confidence || 93}% Conf.
-                                                  </span>
-                                                </div>
-                                              </td>
-
-                                              <td className="py-2.5 px-2.5">
-                                                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
-                                                  {item.station}
+                                                <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                                                  {item.category || item.station}
                                                 </span>
                                               </td>
 
                                               <td className="py-2.5 px-3">
                                                 <div className="text-sm font-black text-slate-900 dark:text-white font-mono">
-                                                  {item.dayDemand} <span className="text-[10px] font-normal text-slate-400">portions</span>
+                                                  {item.dayPrep} <span className="text-[10px] font-normal text-slate-400">portions</span>
                                                 </div>
-                                                <span className="text-[9px] text-emerald-700 dark:text-emerald-400 font-bold block">
-                                                  {item.trend || '+15%'} trend
+                                                <span className="text-[9px] text-sky-700 dark:text-sky-400 font-bold block">
+                                                  {item.stationSharePct}% of {item.station} load
                                                 </span>
                                               </td>
 
                                               <td className="py-2.5 px-3">
-                                                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 font-extrabold border border-emerald-300 dark:border-emerald-700 shadow-sm inline-block">
-                                                  Prepare {item.dayPrep} portions
+                                                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 font-extrabold border border-emerald-200 dark:border-emerald-800 inline-block font-mono">
+                                                  {item.estTotalMins} mins
                                                 </span>
-                                              </td>
-
-                                              <td className="py-2.5 px-2.5 font-mono font-bold text-amber-700 dark:text-amber-400">
-                                                +{item.dayBuffer} ready
+                                                <span className="text-[9px] text-slate-400 font-mono block mt-0.5">
+                                                  ~{item.minsPerPortion} min / portion
+                                                </span>
                                               </td>
 
                                               <td className="py-2.5 px-3">
-                                                <div className="flex flex-wrap items-center gap-1">
-                                                  {chefs.map((c, ci) => (
-                                                    <span
-                                                      key={ci}
-                                                      className={`text-[9px] px-1.5 py-0.5 rounded font-bold border ${
-                                                        c.isLead
-                                                          ? 'bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700'
-                                                          : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
-                                                      }`}
-                                                      title={`${c.name} (${c.role}) • ${c.shift}`}
-                                                    >
-                                                      {c.isLead ? '★ ' : ''}{c.name}
-                                                    </span>
-                                                  ))}
-                                                </div>
+                                                {leadChef ? (
+                                                  <div className="space-y-0.5">
+                                                    <div className="text-[10px] font-extrabold text-amber-800 dark:text-amber-300 flex items-center gap-1">
+                                                      <span>★ {leadChef.name}</span>
+                                                    </div>
+                                                    <div className="text-[9px] text-slate-500 dark:text-slate-400 font-mono">
+                                                      ☀️ {dayCooks} Day • 🌙 {eveCooks} Eve ({chefs.length} total)
+                                                    </div>
+                                                  </div>
+                                                ) : (
+                                                  <span className="text-[10px] text-slate-400">-</span>
+                                                )}
                                               </td>
 
-                                              <td className="py-2.5 px-2.5 text-center">
-                                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-700">
-                                                  Available
-                                                </span>
+                                              <td className="py-2.5 px-3">
+                                                <div className="space-y-1">
+                                                  <div className="flex flex-wrap items-center gap-1.5">
+                                                    {dishCooks.map((c, ci) => (
+                                                      <span
+                                                        key={c.id || ci}
+                                                        className={`text-[10px] px-2 py-0.5 rounded-md font-bold border inline-flex items-center gap-1 ${c.shiftGroup === 'day'
+                                                          ? 'bg-amber-50/90 text-amber-900 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/70'
+                                                          : 'bg-indigo-50/90 text-indigo-900 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/70'
+                                                          }`}
+                                                        title={`${c.name} (${c.role}) • ${c.stationSkill || 4}★ skill • ${c.eff} eff • ${c.shift}`}
+                                                      >
+                                                        <span>{c.shiftGroup === 'day' ? '☀️' : '🌙'}</span>
+                                                        <span>{c.isLead ? '★ ' : ''}{c.name}</span>
+                                                        <span className="text-[8px] font-mono opacity-75">({c.stationSkill || 4}★)</span>
+                                                      </span>
+                                                    ))}
+                                                  </div>
+                                                  <span className="text-[9px] text-slate-400 block">
+                                                    Rotated from {chefs.length}-cook {item.station} team
+                                                  </span>
+                                                </div>
                                               </td>
                                             </tr>
                                           );
@@ -5002,32 +6352,31 @@ export default function KitchenStaffDashboard({
                   </div>
                 )}
 
-                {/* VIEW 2: WEEKLY ORDER TRENDS & FORECAST */}
+                {/* VIEW 2: WEEKLY KITCHEN WORKLOAD TRENDS */}
                 {analyticsViewTab === 'weekly' && (
                   <div className="space-y-4 pt-1">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                           <TrendingUp className="h-3.5 w-3.5 text-emerald-600" />
-                          Weekly Order Trends Across 3 Months & Upcoming Week Forecast:
+                          Weekly Kitchen Production & Upcoming Workload Plan:
                         </h4>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                          Visual trend of kitchen dishes prepared and total restaurant orders week-over-week
+                          Historical and projected kitchen dish volume for station and staffing planning
                         </p>
                       </div>
                       <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                        15 Historical Weeks + 1 Forecast Week
+                        15 Historical Weeks + 1 Projected Workload Week
                       </span>
                     </div>
 
                     {/* Interactive Recharts Weekly Chart */}
                     <div className="h-64 w-full bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                       <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={weeklyTrends}>
+                        <BarChart data={weeklyWorkloadTrends}>
                           <CartesianGrid strokeDasharray="3 3" stroke={isDarkMode ? "#1e293b" : "#e2e8f0"} />
                           <XAxis dataKey="week_label" stroke={isDarkMode ? "#64748b" : "#475569"} fontSize={10} />
-                          <YAxis yAxisId="left" stroke={isDarkMode ? "#64748b" : "#475569"} fontSize={10} label={{ value: 'Kitchen Dishes', angle: -90, position: 'insideLeft', fontSize: 10, fill: '#64748b' }} />
-                          <YAxis yAxisId="right" orientation="right" stroke={isDarkMode ? "#64748b" : "#475569"} fontSize={10} label={{ value: 'Total Orders', angle: 90, position: 'insideRight', fontSize: 10, fill: '#64748b' }} />
+                          <YAxis stroke={isDarkMode ? "#64748b" : "#475569"} fontSize={10} label={{ value: 'Kitchen Dishes', angle: -90, position: 'insideLeft', fontSize: 10, fill: '#64748b' }} />
                           <Tooltip
                             contentStyle={{
                               backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
@@ -5039,8 +6388,7 @@ export default function KitchenStaffDashboard({
                             }}
                           />
                           <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                          <Bar yAxisId="left" dataKey="kitchen_dishes" name="Kitchen Dishes Prepared" fill="#10b981" radius={[4, 4, 0, 0]} />
-                          <Line yAxisId="right" type="monotone" dataKey="total_orders" name="Total Orders (Est)" stroke="#ea580c" strokeWidth={2.5} dot={{ r: 3 }} />
+                          <Bar dataKey="kitchen_dishes" name="Kitchen Dishes Prepared" fill="#10b981" radius={[4, 4, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
@@ -5054,13 +6402,12 @@ export default function KitchenStaffDashboard({
                             <th className="py-2.5 px-3">Date Range</th>
                             <th className="py-2.5 px-3 text-right">Kitchen Dishes</th>
                             <th className="py-2.5 px-3 text-right">Daily Avg Dishes</th>
-                            <th className="py-2.5 px-3 text-right">Total Orders</th>
-                            <th className="py-2.5 px-3 text-right">WoW Growth %</th>
+                            <th className="py-2.5 px-3 text-right">Dish Load Change</th>
                             <th className="py-2.5 px-3 text-center">Status</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
-                          {weeklyTrends.map((w, idx) => (
+                          {weeklyWorkloadTrends.map((w, idx) => (
                             <tr
                               key={w.week_number || idx}
                               className={w.status === 'Predicted' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-bold' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}
@@ -5077,22 +6424,18 @@ export default function KitchenStaffDashboard({
                               <td className="py-2 px-3 text-right font-mono text-slate-600 dark:text-slate-400">
                                 {w.avg_daily_kitchen_dishes}
                               </td>
-                              <td className="py-2 px-3 text-right font-mono font-bold text-orange-600 dark:text-orange-400">
-                                {w.total_orders?.toLocaleString()}
-                              </td>
                               <td className="py-2 px-3 text-right font-mono">
-                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
-                                  w.wow_growth_pct > 0
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                    : (w.wow_growth_pct < 0 ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300' : 'text-slate-500')
-                                }`}>
-                                  {w.wow_growth_pct > 0 ? `+${w.wow_growth_pct}%` : `${w.wow_growth_pct}%`}
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${w.workloadGrowthPct > 0
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : (w.workloadGrowthPct < 0 ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300' : 'text-slate-500')
+                                  }`}>
+                                  {w.workloadGrowthPct === null ? '—' : (w.workloadGrowthPct > 0 ? `+${w.workloadGrowthPct}%` : `${w.workloadGrowthPct}%`)}
                                 </span>
                               </td>
                               <td className="py-2 px-3 text-center">
                                 {w.status === 'Predicted' ? (
                                   <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black text-[9px] uppercase shadow-xs animate-pulse">
-                                    ★ Forecast
+                                    ★ Workload Plan
                                   </span>
                                 ) : (
                                   <span className="text-[10px] text-slate-400 font-medium">Historical</span>
@@ -5115,12 +6458,9 @@ export default function KitchenStaffDashboard({
                           <Layers className="h-3.5 w-3.5 text-emerald-600" />
                           3-Month Production Workload Distribution Across 5 Kitchen Stations:
                         </h4>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                          Analysis of 7,223 food items prepared from {t3m.date_range} (Source: {t3m.source_file})
-                        </p>
                       </div>
                       <span className="text-[11px] font-bold text-slate-500">
-                        Total Prepared Dishes: <span className="font-extrabold text-emerald-700 dark:text-emerald-400">{t3m.total_kitchen_food_dishes?.toLocaleString() || "7,223"} dishes</span>
+                        Total Station Items: <span className="font-extrabold text-emerald-700 dark:text-emerald-400">{(t3m.total_station_items || Object.values(stationDist).reduce((sum, station) => sum + (station.dishes || 0), 0)).toLocaleString()} items</span>
                       </span>
                     </div>
 
@@ -5162,7 +6502,7 @@ export default function KitchenStaffDashboard({
                     <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                          Day-of-Week Demand Seasonality Index (3-Month Aggregated Mean)
+                          Day-of-Week Kitchen Workload Index (3-Month Average)
                         </span>
                         <span className="text-[10px] text-slate-400">Baseline = 1.00 (Neutral)</span>
                       </div>
@@ -5171,23 +6511,21 @@ export default function KitchenStaffDashboard({
                         {dowSeasonality.map((d) => (
                           <div
                             key={d.day}
-                            className={`p-2.5 rounded-lg border text-center space-y-1 ${
-                              d.multiplier >= 1.10
-                                ? 'bg-orange-50/70 border-orange-200 dark:bg-orange-950/40 dark:border-orange-800'
-                                : 'bg-slate-50/70 border-slate-200 dark:bg-slate-800/50 dark:border-slate-700'
-                            }`}
+                            className={`p-2.5 rounded-lg border text-center space-y-1 ${d.multiplier >= 1.10
+                              ? 'bg-orange-50/70 border-orange-200 dark:bg-orange-950/40 dark:border-orange-800'
+                              : 'bg-slate-50/70 border-slate-200 dark:bg-slate-800/50 dark:border-slate-700'
+                              }`}
                           >
                             <span className="text-[11px] font-bold text-slate-900 dark:text-white block">
                               {d.day}
                             </span>
                             <div className="text-sm font-black text-slate-800 dark:text-slate-200">
-                              {d.avg_orders} <span className="text-[10px] font-normal text-slate-400">ord</span>
+                              {d.avg_dishes} <span className="text-[10px] font-normal text-slate-400">dishes</span>
                             </div>
-                            <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full inline-block ${
-                              d.multiplier >= 1.10
-                                ? 'bg-orange-600 text-white'
-                                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                            }`}>
+                            <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full inline-block ${d.multiplier >= 1.10
+                              ? 'bg-orange-600 text-white'
+                              : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                              }`}>
                               x{d.multiplier}
                             </span>
                             <p className="text-[9px] text-slate-500 dark:text-slate-400 truncate">
@@ -5205,6 +6543,7 @@ export default function KitchenStaffDashboard({
           })()}
 
           {/* AI Actionable Directives */}
+          {analyticsViewTab === 'daily' && (
           <div className="p-5 rounded-2xl bg-orange-50 border border-orange-200 dark:bg-orange-950/40 dark:border-orange-500/30 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-orange-200 dark:border-orange-800/60 pb-3">
               <div className="flex items-center gap-2">
@@ -5272,7 +6611,7 @@ export default function KitchenStaffDashboard({
                                 : (dir.priority === 'HIGH' ? 'bg-amber-600' : 'bg-blue-600'))
                               }`}>
                               {isReassigned
-                                ? `IN PROGRESS: ${fulfilledCount}/2 FULFILLED`
+                                ? 'IN PROGRESS'
                                 : (index === 0 ? `TOP PRIORITY: ${dir.priority}` : `PRIORITY ${index + 1}: ${dir.priority}`)}
                             </span>
                             <p className="text-xs font-bold text-slate-900 dark:text-white">{dir.title}</p>
@@ -5287,15 +6626,15 @@ export default function KitchenStaffDashboard({
                           <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                             <span className="px-3 py-1.5 rounded-xl bg-amber-500 text-white font-black text-xs flex items-center gap-1.5 shadow-xs whitespace-nowrap">
                               <span className="h-2 w-2 rounded-full bg-white animate-ping"></span>
-                              <span>Reassigned • {fulfilledCount}/2 Orders Fulfilled</span>
+                              <span>Orders completed: {fulfilledCount} / 2</span>
                             </span>
                             <button
                               onClick={() => handleFastFulfillStationOrder(dir.targetStation)}
                               className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1 cursor-pointer shadow-xs transition-all whitespace-nowrap"
-                              title="Fulfill next station order to move to Completed Orders"
+                              title="Record one fulfilled order toward the two-order target"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>Fulfill Order ({fulfilledCount}/2)</span>
+                              <span>Record Fulfillment</span>
                             </button>
                           </div>
                         ) : (
@@ -5326,12 +6665,13 @@ export default function KitchenStaffDashboard({
               );
             })()}
           </div>
+          )}
         </div>
       )}
 
 
 
-      {(activeKitchenTab === 'optimization' || activeKitchenTab === 'all') && (
+      {activeKitchenTab === 'optimization' && (
         <>
           {/* Kitchen Station Workload & Queue Monitors */}
           <div className="glass-panel p-6 rounded-2xl space-y-5">
@@ -5387,7 +6727,7 @@ export default function KitchenStaffDashboard({
                           Shift Workload Capacity: Actual vs Predicted Total Loads
                         </h4>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                          ML Random Forest Regressor vs Live Dispatch Workload Pipeline
+                          {data?.ml_model_evaluation?.model_name || 'ML XGBoost Regressor (XGBRegressor)'} vs Live Dispatch Workload Pipeline
                         </p>
                       </div>
                     </div>
@@ -5583,7 +6923,8 @@ export default function KitchenStaffDashboard({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
               {stationsList.map((st) => {
                 const isHighWorkload = st.load_level >= 80;
-                const stationStaff = (data?.staff || []).filter(s => doesStaffBelongToStation(s, st.name));
+                const allActiveStaff = (data?.staff && data.staff.length > 0) ? data.staff : DEFAULT_STAFF_30;
+                const stationStaff = allActiveStaff.filter(s => doesStaffBelongToStation(s, st.name));
                 const morningStaff = stationStaff.filter(s => classifyStaffShift(s.shift) === 'Morning');
                 const afternoonStaff = stationStaff.filter(s => classifyStaffShift(s.shift) === 'Afternoon');
                 const nightStaff = stationStaff.filter(s => classifyStaffShift(s.shift) === 'Night');
@@ -5700,11 +7041,10 @@ export default function KitchenStaffDashboard({
                           <button
                             type="button"
                             onClick={() => setStationShiftFilter(prev => ({ ...prev, [st.name]: 'all' }))}
-                            className={`py-1 px-1 rounded-lg text-center transition-all cursor-pointer ${
-                              currentStationShift === 'all'
-                                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-black'
-                                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
-                            }`}
+                            className={`py-1 px-1 rounded-lg text-center transition-all cursor-pointer ${currentStationShift === 'all'
+                              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-black'
+                              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
+                              }`}
                             title="Show all shifts"
                           >
                             All
@@ -5712,11 +7052,10 @@ export default function KitchenStaffDashboard({
                           <button
                             type="button"
                             onClick={() => setStationShiftFilter(prev => ({ ...prev, [st.name]: 'morning' }))}
-                            className={`py-1 px-0.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-0.5 ${
-                              currentStationShift === 'morning'
-                                ? 'bg-amber-500 text-white shadow-2xs font-black'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-amber-600'
-                            }`}
+                            className={`py-1 px-0.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-0.5 ${currentStationShift === 'morning'
+                              ? 'bg-amber-500 text-white shadow-2xs font-black'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-amber-600'
+                              }`}
                             title="Morning Shift (Breakfast & Prep)"
                           >
                             <Sunrise className="h-2.5 w-2.5" />
@@ -5725,11 +7064,10 @@ export default function KitchenStaffDashboard({
                           <button
                             type="button"
                             onClick={() => setStationShiftFilter(prev => ({ ...prev, [st.name]: 'afternoon' }))}
-                            className={`py-1 px-0.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-0.5 ${
-                              currentStationShift === 'afternoon'
-                                ? 'bg-emerald-600 text-white shadow-2xs font-black'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-emerald-600'
-                            }`}
+                            className={`py-1 px-0.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-0.5 ${currentStationShift === 'afternoon'
+                              ? 'bg-emerald-600 text-white shadow-2xs font-black'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-emerald-600'
+                              }`}
                             title="Afternoon Shift (Lunch Peak)"
                           >
                             <Sun className="h-2.5 w-2.5" />
@@ -5738,11 +7076,10 @@ export default function KitchenStaffDashboard({
                           <button
                             type="button"
                             onClick={() => setStationShiftFilter(prev => ({ ...prev, [st.name]: 'night' }))}
-                            className={`py-1 px-0.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-0.5 ${
-                              currentStationShift === 'night'
-                                ? 'bg-indigo-600 text-white shadow-2xs font-black'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-indigo-600'
-                            }`}
+                            className={`py-1 px-0.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-0.5 ${currentStationShift === 'night'
+                              ? 'bg-indigo-600 text-white shadow-2xs font-black'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-indigo-600'
+                              }`}
                             title="Night Shift (Dinner Rush & Late)"
                           >
                             <Moon className="h-2.5 w-2.5" />
@@ -5751,7 +7088,7 @@ export default function KitchenStaffDashboard({
                         </div>
 
                         {/* Staff Members List by Shift */}
-                        <div className="mt-2 space-y-1.5 max-h-44 overflow-y-auto pr-0.5 text-[11px]">
+                        <div className="mt-2 space-y-1.5 max-h-64 overflow-y-auto pr-0.5 text-[11px]">
                           {/* MORNING SHIFT LIST */}
                           {(currentStationShift === 'all' || currentStationShift === 'morning') && (
                             <div>
@@ -5819,7 +7156,7 @@ export default function KitchenStaffDashboard({
                                           <span className="text-amber-500 text-[10px]">{skillScore}★</span>
                                         </div>
                                         <div className="text-[9px] text-slate-400 dark:text-slate-500 truncate">
-                                          {s.shift || "11:00 AM - 09:30 PM"}
+                                          {s.shift || "11:00 AM - 08:00 PM"}
                                         </div>
                                       </div>
                                       <span className="text-[8px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800 whitespace-nowrap">
@@ -6049,8 +7386,436 @@ export default function KitchenStaffDashboard({
       {/* ========================================================================= */}
       {/* STAFF OPTIMIZATION & SKILL DEVELOPMENT VIEW                                */}
       {/* ========================================================================= */}
-      {(activeKitchenTab === 'staff' || activeKitchenTab === 'all') && (
+      {activeKitchenTab === 'staff' && (
         <div id="staff-optimization-section" className="space-y-6 animate-fade-in scroll-mt-20">
+          {!isAdmin ? (
+            (() => {
+              const myProfile = privateProfileData?.profile || (data?.staff || []).find(
+                s => String(s.emp_id || s.id || '').toUpperCase() === String(loggedInEmpId || '').toUpperCase()
+              );
+              const myCourses = privateProfileData?.courses || [];
+              const myMentees = privateProfileData?.my_mentees || [];
+              const rawName = String(myProfile?.name || currentUser?.name || loggedInEmpId || 'Kitchen Staff');
+              const nameMatch = rawName.match(/^([^(]+?)(?:\s*\(([^)]+)\))?$/);
+              const cleanName = (nameMatch?.[1] || rawName).trim();
+              const roleSub = (nameMatch?.[2] || myProfile?.skill_level || currentUser?.title || '').replace(/\s*\(Level \d+\)/i, '').trim();
+              const initials = cleanName
+                .replace(/^(Chef|Trainee)\s+/i, '')
+                .split(/\s+/)
+                .map(w => w[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase() || 'ST';
+              const isCalc = myProfile?.performance_metrics?.status === 'calculated' && myProfile?.efficiency_rating !== null && myProfile?.efficiency_rating !== undefined;
+              const effNum = isCalc ? Number(myProfile.efficiency_rating) : null;
+              const myDirective = myProfile
+                ? (stationDishAnalysis?.staffDirectivesMap?.get(myProfile.id) ||
+                   stationDishAnalysis?.staffDirectivesMap?.get(myProfile.emp_id) ||
+                   stationDishAnalysis?.staffDirectivesMap?.get(myProfile.name) ||
+                   stationDishAnalysis?.staffDirectivesMap?.get(cleanName))
+                : null;
+
+              return (
+                <div className="space-y-5">
+                  {/* Privacy Header Banner */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center text-xs font-bold tracking-tight shrink-0">
+                        {initials}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                            {cleanName}
+                          </h3>
+                          <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700">
+                            {loggedInEmpId}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60">
+                            <Lock className="h-3 w-3" />
+                            Private Employee Portal
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          {roleSub} &middot; Only your personal profile, station skills, and assigned training are visible here.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordError('');
+                          setShowChangePasswordModal(true);
+                        }}
+                        className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-100 text-white dark:text-slate-900 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Key className="h-3.5 w-3.5" />
+                        <span>Change Password</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => fetchPrivateStaffProfile()}
+                        disabled={privateProfileLoading}
+                        className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${privateProfileLoading ? 'animate-spin' : ''}`} />
+                        <span>Refresh</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Self-Service Change Password Modal */}
+                  {showChangePasswordModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+                      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+                        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                          <div className="flex items-center gap-2">
+                            <Key className="h-4 w-4 text-slate-700 dark:text-slate-300" />
+                            <h4 className="text-sm font-bold text-slate-900 dark:text-white">Change Personal Password</h4>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowChangePasswordModal(false)}
+                            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {passwordError && (
+                          <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+                            {passwordError}
+                          </div>
+                        )}
+
+                        <form onSubmit={handleChangeOwnPassword} className="space-y-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Current Password</label>
+                            <input
+                              type="password"
+                              required
+                              value={passwordForm.current}
+                              onChange={(e) => setPasswordForm(prev => ({ ...prev, current: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-lg text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-hidden focus:ring-2 focus:ring-emerald-500/40"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">New Password (min 6 chars)</label>
+                            <input
+                              type="password"
+                              required
+                              minLength={6}
+                              value={passwordForm.next}
+                              onChange={(e) => setPasswordForm(prev => ({ ...prev, next: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-lg text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-hidden focus:ring-2 focus:ring-emerald-500/40"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Confirm New Password</label>
+                            <input
+                              type="password"
+                              required
+                              minLength={6}
+                              value={passwordForm.confirm}
+                              onChange={(e) => setPasswordForm(prev => ({ ...prev, confirm: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-lg text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-hidden focus:ring-2 focus:ring-emerald-500/40"
+                            />
+                          </div>
+                          <div className="flex items-center justify-end gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowChangePasswordModal(false)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={passwordSaving}
+                              className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+                            >
+                              {passwordSaving ? 'Updating...' : 'Update Password'}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* First-Login Temporary Password Change Banner */}
+                  {mustChangePassword && (
+                    <div className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <Key className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <div className="text-xs">
+                          <p className="font-bold text-amber-950 dark:text-amber-100">
+                            Temporary Password Active — Set Your Personal Password
+                          </p>
+                          <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
+                            You signed in with an Admin-issued one-time password. Update it now so only you know your password.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordError('');
+                          setShowChangePasswordModal(true);
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+                      >
+                        <Key className="h-3.5 w-3.5" />
+                        <span>Set My Password</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Personal Surge Alert (if any) */}
+                  {myDirective && myProfile && (
+                    <div className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
+                          <AlertTriangle className="h-4 w-4 text-amber-600" />
+                          <span>Live Surge Reallocation Request &rarr; {myDirective.station || myDirective.targetStation}</span>
+                        </div>
+                        <p className="text-xs text-amber-800 dark:text-amber-300">
+                          {myDirective.message || `Order surge detected at ${myDirective.station || myDirective.targetStation}. Please support the line.`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleExecuteStaffReallocation(myProfile.name, myProfile.assigned_station, myDirective.station || myDirective.targetStation, `Self-acknowledged surge support`)}
+                        className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <Zap className="h-3.5 w-3.5" />
+                        <span>Acknowledge &amp; Move</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 2-Column Layout: Left = My Profile & Skills, Right = My Assigned Courses */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    {/* Left Column: My Profile & 5-Station Skills */}
+                    <div className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs space-y-5">
+                      <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-white">My Profile &amp; Shift</h4>
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          {myProfile?.workforce_tier_label || 'Kitchen Team'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 text-xs">
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Primary Station</span>
+                          <span className="block font-bold text-slate-900 dark:text-white mt-1">{myProfile?.assigned_station || '—'}</span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Shift Schedule</span>
+                          <span className="block font-semibold text-slate-800 dark:text-slate-200 mt-1 tabular-nums text-[11px]">{myProfile?.shift || '—'}</span>
+                        </div>
+                      </div>
+
+                      {/* Efficiency */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-slate-500 dark:text-slate-400">My Efficiency</span>
+                          <span className={`font-mono font-bold tabular-nums ${
+                            isCalc
+                              ? (effNum >= 80 ? 'text-emerald-600 dark:text-emerald-400' : effNum >= 65 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400')
+                              : 'text-slate-500'
+                          }`}>
+                            {isCalc ? `${effNum}%` : `Collecting (${myProfile?.performance_metrics?.live_sample_size ?? 0}/5)`}
+                          </span>
+                        </div>
+                        {isCalc && (
+                          <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${effNum >= 80 ? 'bg-emerald-500' : effNum >= 65 ? 'bg-amber-500' : 'bg-rose-500'}`}
+                              style={{ width: `${Math.min(100, Math.max(0, effNum))}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* My 5-Station Skills */}
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span className="font-semibold uppercase tracking-wider">My Station Competencies</span>
+                          <span>1–5 scale</span>
+                        </div>
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {[
+                            { key: 'Seafood', short: 'Seafood', score: Number(myProfile?.hot_kitchen ?? 3) },
+                            { key: 'Dessert', short: 'Dessert', score: Number(myProfile?.grill_station ?? 3) },
+                            { key: 'Cold Salad', short: 'Salad', score: Number(myProfile?.cold_salad ?? 3) },
+                            { key: 'Pizza', short: 'Pizza', score: Number(myProfile?.pizza_station ?? 3) },
+                            { key: 'Beverages', short: 'Bev', score: Number(myProfile?.fryer_station ?? 3) }
+                          ].map((st) => {
+                            const isHome = (myProfile?.assigned_station || '').toLowerCase().includes(st.key.toLowerCase());
+                            const pillCls = st.score >= 5
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : st.score === 4
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60'
+                                : st.score === 3
+                                  ? 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-700/70'
+                                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60';
+                            return (
+                              <div
+                                key={st.key}
+                                className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg border ${pillCls} ${isHome ? 'ring-1 ring-slate-900/25 dark:ring-white/30' : ''}`}
+                              >
+                                <span className={`text-[9px] font-medium ${st.score >= 5 ? 'text-emerald-100' : 'opacity-75'}`}>{st.short}</span>
+                                <span className="text-sm font-bold font-mono tabular-nums mt-0.5">{st.score}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Column: My Assigned Training & Courses (or My Mentees for Senior Leads) */}
+                    <div className="lg:col-span-7 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                        <div className="flex items-center gap-2">
+                          <GraduationCap className="h-4 w-4 text-slate-700 dark:text-slate-300" />
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                            {myProfile?.workforce_tier === 'senior_lead' ? 'My Mentorship Roster' : 'My Assigned Training & Courses'}
+                          </h4>
+                        </div>
+                        <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                          {myProfile?.workforce_tier === 'senior_lead'
+                            ? `${myMentees.length} mentee${myMentees.length === 1 ? '' : 's'}`
+                            : `${myCourses.length} pathway${myCourses.length === 1 ? '' : 's'}`}
+                        </span>
+                      </div>
+
+                      {myProfile?.workforce_tier === 'senior_lead' ? (
+                        myMentees.length === 0 ? (
+                          <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                            No trainees are currently assigned to your station mentorship queue.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                            {myMentees.map((mt) => (
+                              <div key={`${mt.emp_id}-${mt.program_title}`} className="py-3 flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{mt.name}</span>
+                                    <span className="font-mono text-[10px] text-slate-400">{mt.emp_id}</span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+                                    {mt.program_title} &middot; {mt.station} ({mt.duration})
+                                  </p>
+                                </div>
+                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
+                                  mt.status === 'Completed'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                                    : mt.status === 'Enrolled' || mt.status === 'In Progress'
+                                      ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800'
+                                      : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                                }`}>
+                                  {mt.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )
+                      ) : myCourses.length === 0 ? (
+                        <div className="py-10 text-center space-y-1.5">
+                          <CheckCircle2 className="h-6 w-6 text-emerald-500 mx-auto" />
+                          <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">All station competencies up to standard</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            No mandatory training courses are currently assigned to your profile.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {myCourses.map((course) => {
+                            const isEnrolled = course.source === 'enrolled_by_manager';
+                            const isBusy = updatingCourseTitle === course.program_title;
+                            return (
+                              <div
+                                key={course.program_title}
+                                className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-2.5"
+                              >
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                        {course.program_title}
+                                      </span>
+                                      {isEnrolled ? (
+                                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
+                                          Enrolled by Manager
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                          Recommended
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                                      <span>Station: <strong className="text-slate-700 dark:text-slate-200">{course.station}</strong></span>
+                                      <span>&middot;</span>
+                                      <span>Duration: {course.duration}</span>
+                                      <span>&middot;</span>
+                                      <span>Mentor: <strong className="text-slate-700 dark:text-slate-200">{course.mentor}</strong></span>
+                                    </div>
+                                  </div>
+
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
+                                    course.status === 'Completed'
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : course.status === 'In Progress'
+                                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                  }`}>
+                                    {course.status}
+                                  </span>
+                                </div>
+
+                                {isEnrolled && course.status !== 'Completed' && (
+                                  <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-slate-700/60">
+                                    <span className="text-[10px] text-slate-400">
+                                      Enrolled {course.enrolled_at ? `on ${course.enrolled_at}` : 'by Manager'}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                      {course.status === 'Enrolled' && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => handleUpdateMyCourseStatus(course.program_title, 'In Progress')}
+                                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer disabled:opacity-50"
+                                        >
+                                          Start Course
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => handleUpdateMyCourseStatus(course.program_title, 'Completed')}
+                                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 cursor-pointer disabled:opacity-50"
+                                      >
+                                        Mark Completed
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <>
 
           {/* Sub-Tab Navigation Bar inside Staff Optimization & Skill Development */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
@@ -6058,19 +7823,13 @@ export default function KitchenStaffDashboard({
               <button
                 type="button"
                 onClick={() => setStaffSubTab('directory')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                  staffSubTab === 'directory'
-                    ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+                className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${staffSubTab === 'directory'
+                  ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
               >
                 <Users className="h-4 w-4" />
                 <span>Staff Directory & Skill Analytics</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                  staffSubTab === 'directory' ? 'bg-emerald-900/60 text-emerald-100' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400'
-                }`}>
-                  {data?.staff?.length || 30} Staff
-                </span>
               </button>
 
               {isAdmin && (
@@ -6080,40 +7839,18 @@ export default function KitchenStaffDashboard({
                     setStaffSubTab('onboard');
                     setAdminStaffView('onboard');
                   }}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                    staffSubTab === 'onboard' && adminStaffView === 'onboard'
-                      ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                  }`}
+                  className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${staffSubTab === 'onboard' && adminStaffView === 'onboard'
+                    ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
                 >
                   <UserPlus className="h-4 w-4" />
                   <span>Add New Staff Member</span>
                 </button>
               )}
 
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStaffSubTab('onboard');
-                    setAdminStaffView('matrix');
-                  }}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                    staffSubTab === 'onboard' && adminStaffView === 'matrix'
-                      ? 'bg-emerald-700 text-white shadow-md shadow-emerald-700/20'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  <Database className="h-4 w-4" />
-                  <span>Staff Skill & Station Allocation Matrix</span>
-                </button>
-              )}
             </div>
 
-            <div className="flex items-center gap-2 pr-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>{isAdmin ? 'Admin Personnel Management & Competency Hub' : 'Kitchen Personnel & Competency Hub'}</span>
-            </div>
           </div>
 
           {/* SUB-TAB 1: STAFF DIRECTORY & SKILL ANALYTICS */}
@@ -6121,823 +7858,1327 @@ export default function KitchenStaffDashboard({
             <>
               {/* Section 1: Staff Skill-Gap Analysis & Progression Paths (Header & Cards Grid matching screenshot) */}
               <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-6">
-                
+
                 {/* Header with Title, Description, Onboard Button, and Staff Self-Assessment Button */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
                   <div>
                     <h3 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
                       Staff Skill-Gap Analysis & Progression Paths
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-                      Personalized training recommendations and succession planning for kitchen personnel
-                    </p>
                   </div>
                 </div>
 
-            {/* Filter & Search Bar */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950/60 p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800/80">
-              <div className="flex flex-wrap items-center gap-3 flex-1">
-                {/* Search input */}
-                <div className="relative min-w-[240px] flex-1 max-w-md">
-                  <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-2.5" />
-                  <input
-                    type="text"
-                    value={staffSearchQuery}
-                    onChange={(e) => setStaffSearchQuery(e.target.value)}
-                    placeholder="Search chef by name, station, skill-gap..."
-                    className="w-full pl-9 pr-9 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                  />
-                  {staffSearchQuery && (
-                    <button
-                      onClick={() => setStaffSearchQuery("")}
-                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-white p-0.5 rounded cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Station Filter */}
-                <div className="flex items-center gap-1.5">
-                  <Filter className="h-3.5 w-3.5 text-slate-400" />
-                  <select
-                    value={staffStationFilter}
-                    onChange={(e) => setStaffStationFilter(e.target.value)}
-                    className="px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-hidden cursor-pointer"
-                  >
-                    <option value="all">All Kitchen Stations ({data?.staff?.length || 30})</option>
-                    <option value="Hot Kitchen">Hot Kitchen / Saute</option>
-                    <option value="Grill">Grill Station</option>
-                    <option value="Cold Salad">Cold Salad & Garde Manger</option>
-                    <option value="Pizza">Pizza Station</option>
-                    <option value="Fryer">Fryer Station</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Staff Count Badge */}
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-500 dark:text-slate-400 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                  Showing {filteredStaffList.length} of {data?.staff?.length || 30} Staff
-                </span>
-              </div>
-            </div>
-
-            {/* Staff Skill-Gap Cards Grid (3 Columns) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredStaffList.map((member) => (
-                <div
-                  key={member.id || member.emp_id}
-                  className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-700/60 shadow-xs hover:shadow-md transition-all space-y-3"
-                >
-                  {/* Top Row: Chef Name and Standard/Reallocated Badge */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-extrabold text-slate-900 dark:text-white leading-tight">
-                        {member.name}
-                      </h4>
-                      <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                        <span className="font-bold text-slate-700 dark:text-slate-300">{member.emp_id || member.id}</span>
-                        <span>•</span>
-                        <span>{member.assigned_station}</span>
-                        {member.shift && <span>• {member.shift}</span>}
-                      </div>
+                {/* Filter & Search Bar */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950/60 p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800/80">
+                  <div className="flex flex-wrap items-center gap-3 flex-1">
+                    {/* Search input */}
+                    <div className="relative min-w-[240px] flex-1 max-w-md">
+                      <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-2.5" />
+                      <input
+                        type="text"
+                        value={staffSearchQuery}
+                        onChange={(e) => setStaffSearchQuery(e.target.value)}
+                        placeholder="Search chef by name, station, skill-gap..."
+                        className="w-full pl-9 pr-9 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                      />
+                      {staffSearchQuery && (
+                        <button
+                          onClick={() => setStaffSearchQuery("")}
+                          className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-white p-0.5 rounded cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                        member.isReallocated
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                          : 'bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800'
-                      }`}
-                    >
-                      {member.isReallocated ? 'Reallocated' : 'Standard'}
-                    </span>
+
+                    {/* Smart Custom Station Filter Dropdown */}
+                    {(() => {
+                      const allList = (data?.staff && data.staff.length > 0) ? data.staff : DEFAULT_STAFF_30;
+                      const stationAliases = {
+                        Seafood: ['seafood', 'fish', 'grill', 'fryer', 'hot kitchen', 'saute', 'wok', 'main'],
+                        Pizza: ['pizza', 'italian', 'deck'],
+                        'Cold Salad': ['cold', 'salad', 'pantry'],
+                        Dessert: ['dessert', 'pastry', 'bakery', 'waffle'],
+                        Beverages: ['beverage', 'bar', 'drink', 'juice', 'tea', 'coffee', 'cocktail', 'liquor']
+                      };
+                      const countForStation = (stKey) => {
+                        if (stKey === 'all') return allList.length;
+                        return allList.filter(m => {
+                          const allocSt = staffTodayStationMap.get(String(m.emp_id || m.id || '')) || '';
+                          const assignedSt = String(m.assigned_station || m.base_station || '').toLowerCase();
+                          return allocSt.toLowerCase() === stKey.toLowerCase() ||
+                            (stationAliases[stKey] || [stKey.toLowerCase()]).some(a => assignedSt.includes(a));
+                        }).length;
+                      };
+
+                      const stationOptions = [
+                        {
+                          value: 'all',
+                          label: 'All Stations',
+                          sub: 'Every Kitchen Bay & Counter',
+                          count: countForStation('all'),
+                          iconBg: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                          badgeBg: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+                          Icon: Layers
+                        },
+                        {
+                          value: 'Seafood',
+                          label: 'Seafood',
+                          sub: 'Hot Kitchen, Grill & Saute Line',
+                          count: countForStation('Seafood'),
+                          iconBg: 'bg-sky-100 text-sky-700 dark:bg-sky-950/80 dark:text-sky-300',
+                          badgeBg: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+                          Icon: Flame
+                        },
+                        {
+                          value: 'Pizza',
+                          label: 'Pizza',
+                          sub: 'Wood-Fired Deck Oven & Italian',
+                          count: countForStation('Pizza'),
+                          iconBg: 'bg-orange-100 text-orange-700 dark:bg-orange-950/80 dark:text-orange-300',
+                          badgeBg: 'bg-orange-50 text-orange-800 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800',
+                          Icon: Pizza
+                        },
+                        {
+                          value: 'Cold Salad',
+                          label: 'Cold Salad',
+                          sub: 'Garde Manger & Pantry Prep',
+                          count: countForStation('Cold Salad'),
+                          iconBg: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+                          badgeBg: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+                          Icon: Utensils
+                        },
+                        {
+                          value: 'Dessert',
+                          label: 'Dessert',
+                          sub: 'Pastry, Waffles & Sweet Counter',
+                          count: countForStation('Dessert'),
+                          iconBg: 'bg-pink-100 text-pink-700 dark:bg-pink-950/80 dark:text-pink-300',
+                          badgeBg: 'bg-pink-50 text-pink-800 border-pink-200 dark:bg-pink-950/60 dark:text-pink-300 dark:border-pink-800',
+                          Icon: Sparkles
+                        },
+                        {
+                          value: 'Beverages',
+                          label: 'Beverages',
+                          sub: 'Bar, Juices & Cold Drinks',
+                          count: countForStation('Beverages'),
+                          iconBg: 'bg-violet-100 text-violet-700 dark:bg-violet-950/80 dark:text-violet-300',
+                          badgeBg: 'bg-violet-50 text-violet-800 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800',
+                          Icon: Coffee
+                        }
+                      ];
+
+                      const activeStationOpt = stationOptions.find(o => o.value === staffStationFilter) || stationOptions[0];
+                      const ActiveStationIcon = activeStationOpt.Icon;
+
+                      return (
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowStaffStationMenu(prev => !prev);
+                              setShowStaffTierMenu(false);
+                            }}
+                            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer shadow-2xs ${
+                              staffStationFilter !== 'all'
+                                ? 'bg-white dark:bg-slate-900 border-emerald-400 dark:border-emerald-600 text-slate-900 dark:text-white ring-2 ring-emerald-500/15'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-emerald-300 dark:hover:border-emerald-700'
+                            }`}
+                          >
+                            <span className={`p-1 rounded-lg ${activeStationOpt.iconBg}`}>
+                              <ActiveStationIcon className="h-3.5 w-3.5" />
+                            </span>
+                            <span>{activeStationOpt.label}</span>
+                            {staffStationFilter !== 'all' && (
+                              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold border ${activeStationOpt.badgeBg}`}>
+                                {activeStationOpt.count}
+                              </span>
+                            )}
+                            <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${showStaffStationMenu ? 'rotate-180' : ''}`} />
+                          </button>
+
+                          {showStaffStationMenu && (
+                            <>
+                              <div
+                                className="fixed inset-0 z-30"
+                                onClick={() => setShowStaffStationMenu(false)}
+                              />
+                              <div className="absolute left-0 mt-2 w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-2 z-40 space-y-1 animate-fade-in">
+                                <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 mb-1">
+                                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Kitchen Stations
+                                  </span>
+                                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                    5 Active Bays
+                                  </span>
+                                </div>
+                                {stationOptions.map((opt) => {
+                                  const OptIcon = opt.Icon;
+                                  const isSelected = staffStationFilter === opt.value;
+                                  return (
+                                    <button
+                                      key={opt.value}
+                                      type="button"
+                                      onClick={() => {
+                                        setStaffStationFilter(opt.value);
+                                        setShowStaffStationMenu(false);
+                                      }}
+                                      className={`w-full text-left p-2 rounded-xl flex items-center justify-between gap-2.5 transition-all cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-emerald-50/90 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 shadow-2xs'
+                                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/70 border border-transparent'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <span className={`p-2 rounded-xl shrink-0 ${opt.iconBg}`}>
+                                          <OptIcon className="h-4 w-4" />
+                                        </span>
+                                        <div className="min-w-0">
+                                          <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                            {opt.label}
+                                          </div>
+                                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                            {opt.sub}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${opt.badgeBg}`}>
+                                          {opt.count}
+                                        </span>
+                                        {isSelected && <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Smart Custom Staff Tier / Role Category Dropdown */}
+                    {(() => {
+                      const tierOptions = [
+                        {
+                          value: 'senior_lead',
+                          label: 'Senior & Station Leads',
+                          sub: 'Head Chef, Sous Chef & Station Mentors',
+                          count: staffTierCounts.senior_lead,
+                          iconBg: 'bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300',
+                          badgeBg: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+                          Icon: Award
+                        },
+                        {
+                          value: 'float_specialist',
+                          label: 'Float Specialists',
+                          sub: 'Priority #1 Multi-Station Surge Pool',
+                          count: staffTierCounts.float_specialist,
+                          iconBg: 'bg-sky-100 text-sky-700 dark:bg-sky-950/80 dark:text-sky-300',
+                          badgeBg: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+                          Icon: Zap
+                        },
+                        {
+                          value: 'mid_level',
+                          label: 'Mid-Level Specialists',
+                          sub: 'CDP, Demi CDP & T-Shaped Backup Pool',
+                          count: staffTierCounts.mid_level,
+                          iconBg: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+                          badgeBg: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+                          Icon: ChefHat
+                        },
+                        {
+                          value: 'junior_trainee',
+                          label: 'Junior & Trainees',
+                          sub: 'Home-Station Foundation Apprentices',
+                          count: staffTierCounts.junior_trainee,
+                          iconBg: 'bg-purple-100 text-purple-700 dark:bg-purple-950/80 dark:text-purple-300',
+                          badgeBg: 'bg-purple-50 text-purple-800 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800',
+                          Icon: GraduationCap
+                        },
+                        {
+                          value: 'all',
+                          label: 'Show All Staff',
+                          sub: 'Complete 30-Member Kitchen Roster',
+                          count: staffTierCounts.all,
+                          iconBg: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                          badgeBg: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+                          Icon: Users
+                        }
+                      ];
+                      const activeOption = tierOptions.find(o => o.value === staffTierFilter);
+                      const ActiveIcon = activeOption ? activeOption.Icon : Users;
+
+                      return (
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowStaffTierMenu(prev => !prev);
+                              setShowStaffStationMenu(false);
+                            }}
+                            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer shadow-2xs ${
+                              activeOption
+                                ? 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white text-white dark:text-slate-900'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <span className={`p-1 rounded-lg ${activeOption ? activeOption.iconBg : 'bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300'}`}>
+                              <ActiveIcon className="h-3.5 w-3.5" />
+                            </span>
+                            <span>{activeOption ? activeOption.label : 'Select Staff Category'}</span>
+                            {activeOption && (
+                              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold border ${activeOption.badgeBg}`}>
+                                {activeOption.count}
+                              </span>
+                            )}
+                            <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${showStaffTierMenu ? 'rotate-180' : ''}`} />
+                          </button>
+
+                          {showStaffTierMenu && (
+                            <>
+                              <div
+                                className="fixed inset-0 z-30"
+                                onClick={() => setShowStaffTierMenu(false)}
+                              />
+                              <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 sm:w-80 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-2 z-40 space-y-1 animate-fade-in">
+                                <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 mb-1">
+                                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Workforce Tier Categories
+                                  </span>
+                                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                    {staffTierCounts.all} Total
+                                  </span>
+                                </div>
+                                {tierOptions.map((opt) => {
+                                  const OptIcon = opt.Icon;
+                                  const isSelected = staffTierFilter === opt.value;
+                                  return (
+                                    <button
+                                      key={opt.value}
+                                      type="button"
+                                      onClick={() => {
+                                        setStaffTierFilter(opt.value);
+                                        setShowStaffTierMenu(false);
+                                      }}
+                                      className={`w-full text-left p-2 rounded-xl flex items-center justify-between gap-2.5 transition-all cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-emerald-50/90 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 shadow-2xs'
+                                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/70 border border-transparent'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <span className={`p-2 rounded-xl shrink-0 ${opt.iconBg}`}>
+                                          <OptIcon className="h-4 w-4" />
+                                        </span>
+                                        <div className="min-w-0">
+                                          <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                            {opt.label}
+                                          </div>
+                                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                            {opt.sub}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${opt.badgeBg}`}>
+                                          {opt.count}
+                                        </span>
+                                        {isSelected && <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {(staffSearchQuery || staffStationFilter !== 'all' || staffTierFilter !== '') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStaffSearchQuery("");
+                          setStaffStationFilter("all");
+                          setStaffTierFilter("");
+                          setShowStaffTierMenu(false);
+                          setShowStaffStationMenu(false);
+                        }}
+                        className="px-2.5 py-2 rounded-xl text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1"
+                      >
+                        <X className="h-3 w-3" />
+                        <span>Hide / Reset</span>
+                      </button>
+                    )}
                   </div>
 
-                  {/* Active Station Surge Directive Notification for Qualified Candidate */}
-                  {(() => {
-                    const directive = stationDishAnalysis?.staffDirectivesMap?.get(member.id) ||
-                                      stationDishAnalysis?.staffDirectivesMap?.get(member.emp_id) ||
-                                      stationDishAnalysis?.staffDirectivesMap?.get(member.name) ||
-                                      stationDishAnalysis?.staffDirectivesMap?.get(member.name?.split('(')[0]?.trim());
-                    if (!directive) return null;
+                </div>
 
-                    const targetSt = directive.station || directive.targetStation || "Pizza";
-                    const fromSt = directive.currentStation || directive.fromStation || member.assigned_station?.split('(')[0]?.trim() || "Prep Station";
-                    const score = directive.stationSkillScore || directive.skillRating || 4;
+                {/* Staff Skill-Gap Cards Grid (Shown after selecting a Staff Category / Station / Search) */}
+                {!(staffTierFilter || staffStationFilter !== 'all' || staffSearchQuery.trim()) ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Select a workforce tier to inspect profiles, efficiency &amp; progression paths
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      {[
+                        {
+                          value: 'senior_lead',
+                          label: 'Senior & Station Leads',
+                          sub: 'Head Chef, Sous Chef & Station Mentors',
+                          count: staffTierCounts.senior_lead,
+                          dot: 'bg-amber-500',
+                          tag: 'Protected · 5★ Masters'
+                        },
+                        {
+                          value: 'float_specialist',
+                          label: 'Float Specialists',
+                          sub: 'Multi-station peak-rush support pool',
+                          count: staffTierCounts.float_specialist,
+                          dot: 'bg-sky-500',
+                          tag: 'Priority #1 Surge'
+                        },
+                        {
+                          value: 'mid_level',
+                          label: 'Mid-Level Specialists',
+                          sub: 'CDP, Demi CDP & T-Shaped backup pool',
+                          count: staffTierCounts.mid_level,
+                          dot: 'bg-emerald-500',
+                          tag: 'Priority #2 Surge'
+                        },
+                        {
+                          value: 'junior_trainee',
+                          label: 'Junior & Trainees',
+                          sub: 'Supervised home-station foundation',
+                          count: staffTierCounts.junior_trainee,
+                          dot: 'bg-purple-500',
+                          tag: 'Apprenticeship Track'
+                        }
+                      ].map((tier) => (
+                        <button
+                          key={tier.value}
+                          type="button"
+                          onClick={() => setStaffTierFilter(tier.value)}
+                          className="group text-left p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-slate-900/40 dark:hover:border-slate-600 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                              <span className={`w-2 h-2 rounded-full ${tier.dot}`} />
+                              <span>{tier.tag}</span>
+                            </span>
+                            <ArrowRight className="h-3.5 w-3.5 text-slate-300 dark:text-slate-600 group-hover:text-slate-700 dark:group-hover:text-slate-300 group-hover:translate-x-0.5 transition-all" />
+                          </div>
+
+                          <div>
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-[13px] font-bold text-slate-900 dark:text-white">
+                                {tier.label}
+                              </span>
+                              <span className="text-lg font-bold font-mono text-slate-900 dark:text-white tabular-nums">
+                                {tier.count}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
+                              {tier.sub}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {filteredStaffList.map((member) => {
+                    const isSeniorLead = member.workforce_tier === 'senior_lead' ||
+                      /(head chef|sous chef|lead|in-charge)/i.test(member.name || '');
+                    const isExecutiveChef = /(head chef|sous chef)/i.test(member.name || '');
+                    const isFloat = member.workforce_tier === 'float_specialist' || /float/i.test(member.name || '');
+                    const rawName = String(member.name || 'Staff Member');
+                    const nameMatch = rawName.match(/^([^(]+?)(?:\s*\(([^)]+)\))?$/);
+                    const cleanName = (nameMatch?.[1] || rawName).trim();
+                    const roleSub = (nameMatch?.[2] || member.skill_level || '').replace(/\s*\(Level \d+\)/i, '').trim();
+                    const initials = cleanName
+                      .replace(/^(Chef|Trainee)\s+/i, '')
+                      .split(/\s+/)
+                      .map(w => w[0])
+                      .join('')
+                      .slice(0, 2)
+                      .toUpperCase() || 'ST';
+                    const cleanSkillFocus = String(member.skill_gap || 'High-Heat Line Precision')
+                      .replace(/\s*\(Station Mastered\s*5★\)/gi, '')
+                      .replace(/\s*Mastery Achieved\s*\(\d+★\)\s*[—–-]\s*/gi, '')
+                      .replace(/\s*\(Avg\s*[\d.]+★\s*Across\s*5\s*Bays\)/gi, '')
+                      .trim();
+                    const cleanTrainingRec = String(member.training_recommendation || '')
+                      .replace(/\s*[—–-]\s*No Basic Station Training Required/gi, '')
+                      .replace(/\s*\(No Basic Training Required\)/gi, '')
+                      .trim();
+                    const isCalc = member.performance_metrics?.status === 'calculated' && member.efficiency_rating !== null && member.efficiency_rating !== undefined;
+                    const effNum = isCalc ? Number(member.efficiency_rating) : null;
+                    const isLowEff = isCalc && effNum < 50;
+                    const memberRec = (upskillingData || []).find(
+                      u => u.Chef_ID === (member.emp_id || member.id) ||
+                        (u.Chef_Name || '').toLowerCase().includes(rawName.toLowerCase())
+                    );
+
+                    const statusBadge = member.isReallocated
+                      ? { label: 'Reallocated', dot: 'bg-amber-500', cls: 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/70' }
+                      : isSeniorLead
+                        ? { label: isExecutiveChef ? 'Executive Lead' : 'Station Lead', dot: 'bg-amber-500', cls: 'text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700' }
+                        : isFloat
+                          ? { label: 'Float Pool', dot: 'bg-sky-500', cls: 'text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700' }
+                          : { label: 'Home Station', dot: 'bg-emerald-500', cls: 'text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700' };
 
                     return (
-                      <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-500 text-amber-950 dark:text-amber-100 space-y-2 animate-pulse shadow-sm">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-black uppercase text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                            <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                            SURGE REALLOCATION DIRECTIVE
-                          </span>
-                          <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-100">
-                            Move to {targetSt}
+                    <div
+                      key={member.id || member.emp_id}
+                      className={`group relative flex flex-col justify-between p-4 rounded-xl bg-white dark:bg-slate-900 border transition-all space-y-3.5 ${
+                        isSeniorLead
+                          ? 'border-slate-200/90 dark:border-slate-800 border-t-2 border-t-amber-500/80 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-sm'
+                          : 'border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-sm'
+                      }`}
+                    >
+                      <div className="space-y-3.5">
+                        {/* Top Row: Avatar, Clean Name, Role Subtitle & Status Pill */}
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <div className={`w-8 h-8 rounded-lg shrink-0 flex items-center justify-center text-[11px] font-bold tracking-tight border ${
+                              isSeniorLead
+                                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200/70 dark:border-slate-700'
+                            }`}>
+                              {initials}
+                            </div>
+                            <div className="min-w-0">
+                              <h4 className="text-[13px] font-bold text-slate-900 dark:text-white leading-tight truncate">
+                                {cleanName}
+                              </h4>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                {roleSub || member.assigned_station}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${statusBadge.cls}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dot}`} />
+                            <span>{statusBadge.label}</span>
                           </span>
                         </div>
-                        <p className="text-[11px] font-semibold leading-relaxed">
-                          {directive.message || `Surge of ${directive.pendingDishes || 10} incoming orders detected at ${targetSt}! You have a ${score}★ skill rating in ${targetSt}. Reassign now to support the surge.`}
-                        </p>
-                        <div className="pt-1 flex items-center justify-between gap-2">
-                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                            From: {fromSt}
+
+                        {/* Metadata Strip */}
+                        <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
+                          <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 text-[10px]">
+                            {member.emp_id || member.id}
                           </span>
-                          <button
-                            onClick={() => handleExecuteStaffReallocation(member.name, member.assigned_station, targetSt, `Direct surge response to ${targetSt}`)}
-                            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[10px] shadow-xs cursor-pointer flex items-center gap-1 shrink-0 transition-transform active:scale-95"
-                          >
-                            <Zap className="h-3 w-3" />
-                            <span>Acknowledge & Move</span>
-                          </button>
+                          <span className="text-slate-300 dark:text-slate-700">&middot;</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-300">{member.assigned_station}</span>
+                          {member.shift && (
+                            <>
+                              <span className="text-slate-300 dark:text-slate-700">&middot;</span>
+                              <span className="inline-flex items-center gap-1 tabular-nums text-[10px]">
+                                <Clock className="h-3 w-3 text-slate-400" />
+                                {member.shift}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        {/* Active Station Surge Directive Notification for Qualified Candidate */}
+                        {(() => {
+                          const directive = stationDishAnalysis?.staffDirectivesMap?.get(member.id) ||
+                            stationDishAnalysis?.staffDirectivesMap?.get(member.emp_id) ||
+                            stationDishAnalysis?.staffDirectivesMap?.get(member.name) ||
+                            stationDishAnalysis?.staffDirectivesMap?.get(member.name?.split('(')[0]?.trim());
+                          if (!directive) return null;
+
+                          const targetSt = directive.station || directive.targetStation || "Pizza";
+                          const fromSt = directive.currentStation || directive.fromStation || member.assigned_station?.split('(')[0]?.trim() || "Prep Station";
+                          const score = directive.stationSkillScore || directive.skillRating || 4;
+
+                          return (
+                            <div className="p-3 rounded-lg bg-amber-50/90 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-100 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                                  Surge Reallocation
+                                </span>
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-200/80 dark:bg-amber-900 text-amber-900 dark:text-amber-100">
+                                  &rarr; {targetSt}
+                                </span>
+                              </div>
+                              <p className="text-[11px] font-medium leading-relaxed">
+                                {directive.message || `Surge of ${directive.pendingDishes || 10} incoming orders detected at ${targetSt}. Skill rating: ${score}★.`}
+                              </p>
+                              <div className="pt-1 flex items-center justify-between gap-2">
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  From: {fromSt}
+                                </span>
+                                <button
+                                  onClick={() => handleExecuteStaffReallocation(member.name, member.assigned_station, targetSt, `Direct surge response to ${targetSt}`)}
+                                  className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-semibold text-[10px] cursor-pointer flex items-center gap-1 shrink-0 transition-colors"
+                                >
+                                  <Zap className="h-3 w-3" />
+                                  <span>Acknowledge &amp; Move</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {member.isReallocated && (
+                          <div className="px-2.5 py-2 rounded-lg bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-1.5 text-[11px]">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            <span className="font-semibold text-emerald-800 dark:text-emerald-300 truncate">
+                              Reallocated to {member.reallocatedTo || member.assigned_station?.replace(" (Reallocated via AI)", "")}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Efficiency Section */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Efficiency</span>
+                            <div className="flex items-center gap-2">
+                              {isCalc && member.performance_metrics?.source && (
+                                <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                  {member.performance_metrics.source === 'hybrid'
+                                    ? `Live + 30d (${member.performance_metrics.live_sample_size || 0} today)`
+                                    : member.performance_metrics.source === 'historical'
+                                      ? `30d avg · ${member.performance_metrics.historical_tickets || member.performance_metrics.sample_size || 0} tickets`
+                                      : member.performance_metrics.source === 'simulated'
+                                        ? 'Simulated drop'
+                                        : `Live KDS (${member.performance_metrics.live_sample_size || member.performance_metrics.sample_size || 0})`}
+                                </span>
+                              )}
+                              <span className={`font-mono font-bold text-xs tabular-nums ${
+                                isCalc
+                                  ? (effNum >= 80
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : effNum >= 65
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-rose-600 dark:text-rose-400')
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}>
+                                {isCalc
+                                  ? `${effNum}%`
+                                  : `Collecting (${member.performance_metrics?.live_sample_size ?? member.performance_metrics?.sample_size ?? 0}/5)`}
+                              </span>
+                            </div>
+                          </div>
+
+                          {isCalc ? (
+                            <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${
+                                  effNum >= 80
+                                    ? 'bg-emerald-500'
+                                    : effNum >= 65
+                                      ? 'bg-amber-500'
+                                      : 'bg-rose-500'
+                                }`}
+                                style={{ width: `${Math.min(100, Math.max(0, effNum))}%` }}
+                              />
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-slate-400">New hire — score appears after 5 completed tickets.</p>
+                          )}
+                        </div>
+
+                        {/* 5-Station Competency Strip (Real CSV Skill Ratings) */}
+                        <div className="space-y-1.5 pt-0.5">
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500">
+                            <span className="font-semibold uppercase tracking-wider">Station Skills</span>
+                            <span className="tabular-nums">1–5 scale</span>
+                          </div>
+                          <div className="grid grid-cols-5 gap-1.5">
+                            {[
+                              { key: 'Seafood', short: 'Seafood', score: Number(member.hot_kitchen ?? 3) },
+                              { key: 'Dessert', short: 'Dessert', score: Number(member.grill_station ?? 3) },
+                              { key: 'Cold Salad', short: 'Salad', score: Number(member.cold_salad ?? 3) },
+                              { key: 'Pizza', short: 'Pizza', score: Number(member.pizza_station ?? 3) },
+                              { key: 'Beverages', short: 'Bev', score: Number(member.fryer_station ?? 3) }
+                            ].map((st) => {
+                              const isHome = (member.assigned_station || '').toLowerCase().includes(st.key.toLowerCase());
+                              const pillCls = st.score >= 5
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : st.score === 4
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60'
+                                  : st.score === 3
+                                    ? 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-700/70'
+                                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60';
+                              return (
+                                <div
+                                  key={st.key}
+                                  title={`${st.key}: ${st.score}/5${isHome ? ' (Primary Station)' : ''}`}
+                                  className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border transition-colors ${pillCls} ${
+                                    isHome ? 'ring-1 ring-slate-900/25 dark:ring-white/30' : ''
+                                  }`}
+                                >
+                                  <span className={`text-[9px] font-medium leading-none truncate max-w-full ${st.score >= 5 ? 'text-emerald-100' : 'opacity-75'}`}>
+                                    {st.short}
+                                  </span>
+                                  <span className="text-[12px] font-bold font-mono tabular-nums leading-tight mt-0.5">
+                                    {st.score}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
-                    );
-                  })()}
 
-                  {member.isReallocated && (
-                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-400 flex items-center justify-between text-[11px]">
-                      <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>Reallocated to {member.reallocatedTo || member.assigned_station?.replace(" (Reallocated via AI)", "")}</span>
-                      </span>
+                      {/* 1-Line T-Shaped Operational Role Footer */}
+                      {(() => {
+                        const isTrainee = member.workforce_tier === 'junior_trainee' || /trainee/i.test(rawName);
+                        const homeStClean = (member.assigned_station || 'Seafood').replace(/\s*\(.*?\)/g, '').trim();
+                        const mentorByStation = {
+                          Seafood: 'Chef Kamal',
+                          Dessert: 'Chef Samantha',
+                          'Cold Salad': 'Chef Priyantha',
+                          Pizza: 'Chef Amara',
+                          Beverages: 'Chef Sunil'
+                        };
+                        const mentorLabel = memberRec?.Mentor
+                          ? memberRec.Mentor.split('(')[0].trim()
+                          : (mentorByStation[homeStClean] || 'Chef Kamal');
+                        const backupFallback = {
+                          Seafood: 'Pizza',
+                          Dessert: 'Cold Salad',
+                          'Cold Salad': 'Beverages',
+                          Pizza: 'Seafood',
+                          Beverages: 'Cold Salad'
+                        };
+                        const backupLabel = member.backup_station && member.backup_station !== 'All Stations (Float)'
+                          ? member.backup_station
+                          : (backupFallback[homeStClean] || 'Pizza');
+
+                        if (isLowEff) {
+                          return (
+                            <div className="pt-2.5 border-t border-rose-200/70 dark:border-rose-900/50 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-rose-600 dark:text-rose-400 truncate">
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                                Urgent Apprenticeship (&lt;50%)
+                              </span>
+                              <span className="text-[10px] font-medium text-rose-500 shrink-0">Action Needed</span>
+                            </div>
+                          );
+                        }
+
+                        if (isSeniorLead) {
+                          return (
+                            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300 truncate">
+                                <ShieldCheck className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                                {homeStClean} Mentor
+                              </span>
+                              <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 shrink-0">Protected · Surge Exempt</span>
+                            </div>
+                          );
+                        }
+
+                        if (isFloat) {
+                          return (
+                            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300 truncate">
+                                <Zap className="h-3.5 w-3.5 text-sky-500 shrink-0" />
+                                All 5 Stations
+                              </span>
+                              <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 shrink-0">Priority #1 Surge</span>
+                            </div>
+                          );
+                        }
+
+                        if (isTrainee) {
+                          return (
+                            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300 truncate">
+                                <Users className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                Mentor: {mentorLabel}
+                              </span>
+                              <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 shrink-0">Home Foundation</span>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300 truncate">
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                              Backup: {backupLabel}
+                            </span>
+                            <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 shrink-0">Priority #2 Surge</span>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                    );
+                  })}
+                </div>
+                )}
+              </div>
+
+              {/* Section 3: Automated AI Recommendation System — Staff Upskilling & Competency Pathways */}
+              <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 shadow-lg space-y-6 animate-fade-in">
+                {/* Header & Automated Trigger Description */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+                  <div>
+                    <h3 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2.5">
+                      <Award className="h-6 w-6 text-purple-600 dark:text-purple-400" />
+                      Staff Competency &amp; Upskilling Pathway Matrix
+                    </h3>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowSimSandbox(prev => !prev)}
+                      className={`px-3.5 py-2.5 rounded-xl font-bold text-xs cursor-pointer flex items-center gap-1.5 transition-all border ${
+                        showSimSandbox || isSimulatingEfficiencyDrop
+                          ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700 shadow-2xs'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-rose-300 hover:text-rose-700 dark:hover:text-rose-300'
+                      }`}
+                      title="Open threshold simulation sandbox to demo < 50% efficiency drop trigger"
+                    >
+                      <Zap className="h-3.5 w-3.5 text-rose-500" />
+                      <span>{showSimSandbox || isSimulatingEfficiencyDrop ? 'Hide Drop Simulator' : 'Simulate < 50% Drop'}</span>
+                    </button>
+
+                    <button
+                      onClick={handleRunUpskillAudit}
+                      disabled={isAuditingUpskill}
+                      className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-95 text-white font-bold text-xs shadow-md shadow-purple-500/20 cursor-pointer flex items-center gap-2 transition-all disabled:opacity-50"
+                      title="Run real-time automated AI audit across all staff competency metrics"
+                    >
+                      <RefreshCw className={`h-4 w-4 ${isAuditingUpskill ? 'animate-spin' : ''}`} />
+                      <span>{isAuditingUpskill ? 'Auditing Matrix...' : 'Run Automated AI Audit'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Collapsible AI Automated Simulation Sandbox (< 50% Threshold Drop Tester) */}
+                {(showSimSandbox || isSimulatingEfficiencyDrop) && (
+                <div className="p-4 sm:p-5 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-linear-to-r from-rose-50/70 via-amber-50/50 to-purple-50/40 dark:from-rose-950/30 dark:via-slate-900/40 dark:to-purple-950/20 space-y-3 animate-fade-in">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="p-2 rounded-xl bg-rose-500 text-white shadow-xs">
+                        <Zap className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-black uppercase tracking-wider text-rose-900 dark:text-rose-200 flex items-center gap-1.5">
+                          Interactive Threshold Simulation Sandbox
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-200 dark:bg-rose-900 text-rose-800 dark:text-rose-200">
+                            &lt; 50% Drop Trigger
+                          </span>
+                        </h4>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                          Simulate a live efficiency drop below 50% to test immediate generation of emergency Supervised Apprenticeship recommendations.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
+                        <Users className="h-3.5 w-3.5 text-slate-400" />
+                        <select
+                          value={simulatedStaffEmpId}
+                          onChange={(e) => setSimulatedStaffEmpId(e.target.value)}
+                          className="bg-transparent font-bold text-slate-800 dark:text-slate-200 outline-hidden cursor-pointer text-xs"
+                        >
+                          {(data?.staff || [
+                            { emp_id: 'EMP30', name: 'Trainee Kaveen' },
+                            { emp_id: 'EMP29', name: 'Trainee Sachith' },
+                            { emp_id: 'EMP28', name: 'Trainee Janith' },
+                            { emp_id: 'EMP27', name: 'Trainee Bimsara' },
+                            { emp_id: 'EMP26', name: 'Trainee Oshada' },
+                            { emp_id: 'EMP22', name: 'Chef Sandun (Commis II)' },
+                            { emp_id: 'EMP23', name: 'Chef Chathura (Commis II)' },
+                            { emp_id: 'EMP13', name: 'Chef Anura (Salad Specialist)' }
+                          ]).map(s => (
+                            <option key={s.emp_id || s.id} value={s.emp_id || s.id} className="dark:bg-slate-900">
+                              {s.name} ({s.emp_id || s.id})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
                       <button
-                        onClick={() => handleRevertStaffStation(member.name, member.originalStation || member.base_station || "Hot Kitchen")}
-                        className="text-[10px] font-bold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white underline cursor-pointer"
+                        onClick={() => handleSimulateEfficiencyDrop(simulatedStaffEmpId, 42)}
+                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-extrabold text-xs shadow-xs cursor-pointer flex items-center gap-1.5 transition-all"
                       >
-                        Revert Station
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        <span>Simulate &lt; 50% Efficiency (42%)</span>
+                      </button>
+
+                      {isSimulatingEfficiencyDrop && (
+                        <button
+                          onClick={handleResetSimulatedEfficiency}
+                          className="px-3.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer flex items-center gap-1.5 transition-all"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>Reset Baseline</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isSimulatingEfficiencyDrop && (
+                    <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400 dark:border-rose-700 flex items-center justify-between text-xs animate-pulse">
+                      <div className="flex items-center gap-2 font-bold text-rose-800 dark:text-rose-300">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                        <span>Emergency Simulation Active: {simulatedStaffEmpId} efficiency dropped to 42% (&lt; 50% Threshold). Immediate 3-Month Supervised Apprenticeship triggered on matrix!</span>
+                      </div>
+                      <button
+                        onClick={handleResetSimulatedEfficiency}
+                        className="text-xs font-black text-rose-700 dark:text-rose-300 underline cursor-pointer hover:text-rose-900"
+                      >
+                        Dismiss Simulation
                       </button>
                     </div>
                   )}
+                </div>
+                )}
 
-                  {/* Efficiency Rating & Skill Gap */}
-                  <div className="space-y-1.5 text-xs">
-                    <div className="flex justify-between items-center text-slate-600 dark:text-slate-300">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-[11px]">Efficiency Rating:</span>
-                      <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-xs">
-                        {member.efficiency_rating ?? 85}%
-                      </span>
-                    </div>
-
-                    <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          (member.efficiency_rating || 85) >= 80
-                            ? 'bg-emerald-500'
-                            : (member.efficiency_rating || 85) >= 65
-                              ? 'bg-amber-500'
-                              : 'bg-rose-500'
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(15, member.efficiency_rating || 85))}%` }}
-                      />
-                    </div>
-
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-0.5 leading-snug">
-                      Identified Skill-Gap: <span className="font-semibold text-amber-700 dark:text-amber-400">{member.skill_gap || 'High-Heat Line Precision'}</span>
-                    </div>
-                  </div>
-
-                  {/* Personalized Training Box (Matching purple box in screenshot & connected to AI recommendations) */}
-                  {(() => {
-                    const memberRec = (upskillingData || []).find(u => u.Chef_ID === (member.emp_id || member.id) || (u.Chef_Name || '').toLowerCase().includes((member.name || '').toLowerCase()));
-                    const isLowEff = (member.efficiency_rating ?? 85) < 50;
-
+                {/* Clean Enterprise KPI Filter Strip (5 Clickable Cards matching table style) */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                  {[
+                    {
+                      key: 'ALL',
+                      label: 'All Pathways',
+                      count: upskillStats.total,
+                      sub: `${staffTierCounts.senior_lead} Leads · ${staffTierCounts.float_specialist} Floats exempt`,
+                      dot: 'bg-slate-900 dark:bg-white'
+                    },
+                    {
+                      key: 'Supervised Apprenticeship',
+                      label: 'Apprenticeships',
+                      count: upskillStats.apprenticeshipCount,
+                      sub: 'Trainees · 2–3 Months',
+                      dot: 'bg-rose-500'
+                    },
+                    {
+                      key: 'Targeted Culinary Course',
+                      label: 'Home Mastery',
+                      count: upskillStats.targetedCourseCount,
+                      sub: '3/5 → 4/5 · 3–6 Weeks',
+                      dot: 'bg-blue-500'
+                    },
+                    {
+                      key: 'Cross-Station Training',
+                      label: 'Backup Cross-Train',
+                      count: upskillStats.crossStationCount,
+                      sub: 'Mid-Level · 10–21 Days',
+                      dot: 'bg-emerald-500'
+                    },
+                    {
+                      key: 'ENROLLED',
+                      label: 'Enrolled',
+                      count: upskillStats.enrolledCount,
+                      sub: 'Active in progress',
+                      dot: 'bg-indigo-500'
+                    }
+                  ].map((card, cIdx) => {
+                    const isActive = upskillProgramFilter === card.key;
                     return (
-                      <div className={`p-3 rounded-xl border text-xs space-y-1.5 ${
-                        isLowEff
-                          ? 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 animate-pulse'
-                          : 'bg-purple-50/70 dark:bg-purple-950/30 border-purple-100 dark:border-purple-900/50'
-                      }`}>
-                        <div className="flex items-center justify-between gap-1 flex-wrap">
-                          <span className={`text-[10px] font-bold flex items-center gap-1.5 ${
-                            isLowEff ? 'text-rose-700 dark:text-rose-300' : 'text-purple-700 dark:text-purple-300'
-                          }`}>
-                            <Award className="h-3.5 w-3.5 shrink-0" />
-                            {isLowEff ? '🚨 Emergency AI Pathway (<50% Eff):' : 'AI Personalized Upskilling Pathway:'}
-                          </span>
-                          {memberRec?.Program_Type && (
-                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200">
-                              {memberRec.Program_Type}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-slate-700 dark:text-slate-300 text-[11px] font-semibold leading-relaxed">
-                          {memberRec ? memberRec.Program_Title : (member.training_recommendation || 'Continuous Cross-Station Rotation & Speed Drills')}
-                        </p>
-                        {memberRec && (
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-slate-800">
-                            <span>⏱️ {memberRec.Duration}</span>
-                            <span className="font-semibold text-purple-700 dark:text-purple-300 truncate max-w-[180px]">👨‍🏫 {memberRec.Mentor}</span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Career Progression & Milestones */}
-                  <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800/80">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <span className="truncate">{member.career_progression || 'Executive Station Lead Track'}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Section 2: Staff Skill & Station Allocation Matrix (Admin Restricted Notice) */}
-          {isAdmin && (
-            <div className="p-5 rounded-3xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
-              <div className="flex items-center gap-3.5 text-slate-600 dark:text-slate-300">
-                <div className="p-3 rounded-2xl bg-orange-100 dark:bg-orange-950/70 text-orange-700 dark:text-orange-400 shrink-0">
-                  <Lock className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                      Staff Skill & Station Allocation Matrix
-                    </h4>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border border-orange-200 dark:border-orange-800">
-                      Admin Only
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Workforce skill ratings across all 5 bays, shift rosters, and staff profile editing/deletion are strictly restricted to the Admin Portal.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setStaffSubTab('onboard');
-                  setAdminStaffView('matrix');
-                }}
-                className="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-md shadow-emerald-700/20 transition-all flex items-center gap-2 cursor-pointer shrink-0"
-              >
-                <Database className="h-4 w-4" />
-                <span>Access Admin Matrix →</span>
-              </button>
-            </div>
-          )}
-
-          {/* Section 3: Automated AI Recommendation System — Staff Upskilling & Competency Pathways */}
-          <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 shadow-lg space-y-6 animate-fade-in">
-            {/* Header & Automated Trigger Description */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
-              <div>
-                <div className="flex flex-wrap items-center gap-2 mb-2">
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300 border border-purple-200 dark:border-purple-800 flex items-center gap-1.5 shadow-xs">
-                    <Sparkles className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400 animate-spin" style={{ animationDuration: '6s' }} />
-                    Automated AI Recommendation Engine Active
-                  </span>
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-800 flex items-center gap-1.5 shadow-xs">
-                    <AlertTriangle className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-                    Automated Trigger Rule: Proficiency &lt; 50% (1★/2★) OR Efficiency &lt; 50%
-                  </span>
-                </div>
-                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2.5">
-                  <Award className="h-6 w-6 text-purple-600 dark:text-purple-400" />
-                  Staff Competency &amp; Upskilling Pathway Matrix
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-3xl leading-relaxed">
-                  The AI continuously audits staff station proficiencies and shift efficiency. If any score drops below 50%, personalized interventions are automatically generated: <strong className="text-purple-700 dark:text-purple-300 font-semibold">Multi-Month Supervised Apprenticeships</strong>, <strong className="text-blue-700 dark:text-blue-300 font-semibold">Targeted Culinary Courses</strong>, or <strong className="text-emerald-700 dark:text-emerald-300 font-semibold">Cross-Station Rotations</strong>.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-3 shrink-0">
-                <button
-                  onClick={handleRunUpskillAudit}
-                  disabled={isAuditingUpskill}
-                  className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-95 text-white font-bold text-xs shadow-md shadow-purple-500/20 cursor-pointer flex items-center gap-2 transition-all disabled:opacity-50"
-                  title="Run real-time automated AI audit across all staff competency metrics"
-                >
-                  <RefreshCw className={`h-4 w-4 ${isAuditingUpskill ? 'animate-spin' : ''}`} />
-                  <span>{isAuditingUpskill ? 'Auditing Matrix...' : 'Run Automated AI Audit'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* AI Automated Simulation Sandbox (< 50% Threshold Drop Tester) */}
-            <div className="p-4 sm:p-5 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-linear-to-r from-rose-50/70 via-amber-50/50 to-purple-50/40 dark:from-rose-950/30 dark:via-slate-900/40 dark:to-purple-950/20 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-xl bg-rose-500 text-white shadow-xs">
-                    <Zap className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-black uppercase tracking-wider text-rose-900 dark:text-rose-200 flex items-center gap-1.5">
-                      Interactive Threshold Simulation Sandbox
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-200 dark:bg-rose-900 text-rose-800 dark:text-rose-200">
-                        &lt; 50% Drop Trigger
-                      </span>
-                    </h4>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                      Simulate a live efficiency drop below 50% to test immediate generation of emergency Supervised Apprenticeship recommendations.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
-                    <Users className="h-3.5 w-3.5 text-slate-400" />
-                    <select
-                      value={simulatedStaffEmpId}
-                      onChange={(e) => setSimulatedStaffEmpId(e.target.value)}
-                      className="bg-transparent font-bold text-slate-800 dark:text-slate-200 outline-hidden cursor-pointer text-xs"
-                    >
-                      {(data?.staff || [
-                        { emp_id: 'EMP30', name: 'Trainee Kaveen' },
-                        { emp_id: 'EMP29', name: 'Trainee Sachith' },
-                        { emp_id: 'EMP28', name: 'Trainee Janith' },
-                        { emp_id: 'EMP27', name: 'Trainee Bimsara' },
-                        { emp_id: 'EMP26', name: 'Trainee Oshada' },
-                        { emp_id: 'EMP22', name: 'Chef Sandun (Commis II)' },
-                        { emp_id: 'EMP23', name: 'Chef Chathura (Commis II)' },
-                        { emp_id: 'EMP13', name: 'Chef Anura (Salad Specialist)' }
-                      ]).map(s => (
-                        <option key={s.emp_id || s.id} value={s.emp_id || s.id} className="dark:bg-slate-900">
-                          {s.name} ({s.emp_id || s.id})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <button
-                    onClick={() => handleSimulateEfficiencyDrop(simulatedStaffEmpId, 42)}
-                    className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-extrabold text-xs shadow-xs cursor-pointer flex items-center gap-1.5 transition-all"
-                  >
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    <span>Simulate &lt; 50% Efficiency (42%)</span>
-                  </button>
-
-                  {isSimulatingEfficiencyDrop && (
-                    <button
-                      onClick={handleResetSimulatedEfficiency}
-                      className="px-3.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer flex items-center gap-1.5 transition-all"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Reset Baseline</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {isSimulatingEfficiencyDrop && (
-                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400 dark:border-rose-700 flex items-center justify-between text-xs animate-pulse">
-                  <div className="flex items-center gap-2 font-bold text-rose-800 dark:text-rose-300">
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
-                    <span>Emergency Simulation Active: {simulatedStaffEmpId} efficiency dropped to 42% (&lt; 50% Threshold). Immediate 3-Month Supervised Apprenticeship triggered on matrix!</span>
-                  </div>
-                  <button
-                    onClick={handleResetSimulatedEfficiency}
-                    className="text-xs font-black text-rose-700 dark:text-rose-300 underline cursor-pointer hover:text-rose-900"
-                  >
-                    Dismiss Simulation
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* KPI Metric Analytics Ribbon (5 Cards) */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-              {/* Card 1: Critical Gaps (< 50%) */}
-              <div className="p-4 rounded-2xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-rose-700 dark:text-rose-400 uppercase tracking-wider">
-                    &lt; 50% Threshold Gaps
-                  </span>
-                  <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-rose-900 dark:text-rose-100">
-                    {upskillStats.below50Count}
-                  </span>
-                  <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                    Identified Alerts
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                  Proficiency &le; 2★ or Eff &lt; 50%
-                </div>
-              </div>
-
-              {/* Card 2: Supervised Apprenticeships */}
-              <div className="p-4 rounded-2xl border border-purple-200 dark:border-purple-900/50 bg-purple-50/50 dark:bg-purple-950/20 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-purple-700 dark:text-purple-400 uppercase tracking-wider">
-                    Supervised Apprenticeships
-                  </span>
-                  <ChefHat className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-purple-900 dark:text-purple-100">
-                    {upskillStats.apprenticeshipCount}
-                  </span>
-                  <span className="text-[10px] font-semibold text-purple-600 dark:text-purple-400">
-                    2–3 Months Mentorship
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                  Critical Gaps (1★ / 20% &amp; &lt;50% Eff)
-                </div>
-              </div>
-
-              {/* Card 3: Targeted Culinary Courses */}
-              <div className="p-4 rounded-2xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-950/20 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wider">
-                    Targeted Culinary Courses
-                  </span>
-                  <GraduationCap className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-blue-900 dark:text-blue-100">
-                    {upskillStats.targetedCourseCount}
-                  </span>
-                  <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                    3–6 Weeks Masterclasses
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                  Accredited Certification &amp; HACCP
-                </div>
-              </div>
-
-              {/* Card 4: Cross-Station Training */}
-              <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
-                    Cross-Station Training
-                  </span>
-                  <RefreshCw className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-emerald-900 dark:text-emerald-100">
-                    {upskillStats.crossStationCount}
-                  </span>
-                  <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                    10–21 Days Line Agility
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                  Multi-Bay Shift Flexibility
-                </div>
-              </div>
-
-              {/* Card 5: Active Enrolled Staff */}
-              <div className="p-4 rounded-2xl border border-indigo-200 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20 shadow-xs col-span-2 sm:col-span-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider">
-                    Active Enrolled
-                  </span>
-                  <CheckCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-indigo-900 dark:text-indigo-100">
-                    {upskillStats.enrolledCount}
-                  </span>
-                  <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
-                    In Progress
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                  Actively Tracked Pathways
-                </div>
-              </div>
-            </div>
-
-            {/* Filter Pills, Search Bar & Station Selector */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2">
-              {/* Program Type Filter Pills */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  onClick={() => setUpskillProgramFilter('ALL')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    upskillProgramFilter === 'ALL'
-                      ? 'bg-purple-600 text-white shadow-xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  All Pathways ({upskillStats.total})
-                </button>
-                <button
-                  onClick={() => setUpskillProgramFilter('Supervised Apprenticeship')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    upskillProgramFilter === 'Supervised Apprenticeship'
-                      ? 'bg-purple-600 text-white shadow-xs'
-                      : 'bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 hover:bg-purple-100'
-                  }`}
-                >
-                  <ChefHat className="h-3.5 w-3.5" />
-                  <span>Supervised Apprenticeships ({upskillStats.apprenticeshipCount})</span>
-                </button>
-                <button
-                  onClick={() => setUpskillProgramFilter('Targeted Culinary Course')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    upskillProgramFilter === 'Targeted Culinary Course'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 hover:bg-blue-100'
-                  }`}
-                >
-                  <GraduationCap className="h-3.5 w-3.5" />
-                  <span>Targeted Courses ({upskillStats.targetedCourseCount})</span>
-                </button>
-                <button
-                  onClick={() => setUpskillProgramFilter('Cross-Station Training')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    upskillProgramFilter === 'Cross-Station Training'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100'
-                  }`}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Cross-Station ({upskillStats.crossStationCount})</span>
-                </button>
-                <button
-                  onClick={() => setUpskillProgramFilter('CRITICAL')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    upskillProgramFilter === 'CRITICAL'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 hover:bg-rose-100'
-                  }`}
-                >
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  <span>Critical Only ({upskillStats.criticalCount})</span>
-                </button>
-              </div>
-
-              {/* Station Filter & Search */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="relative">
-                  <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={upskillSearchQuery}
-                    onChange={(e) => setUpskillSearchQuery(e.target.value)}
-                    placeholder="Search chef, ID, course..."
-                    className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 outline-hidden w-44 sm:w-52 placeholder:text-slate-400"
-                  />
-                  {upskillSearchQuery && (
-                    <button
-                      onClick={() => setUpskillSearchQuery('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-
-                <select
-                  value={upskillStationFilter}
-                  onChange={(e) => setUpskillStationFilter(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-hidden cursor-pointer"
-                >
-                  <option value="ALL">All Kitchen Stations</option>
-                  <option value="Hot Kitchen">Hot Kitchen / Saute</option>
-                  <option value="Grill">Grill Station</option>
-                  <option value="Cold">Cold &amp; Salad Station</option>
-                  <option value="Pizza">Pizza Station</option>
-                  <option value="Fryer">Fryer Station</option>
-                </select>
-
-                <select
-                  value={upskillPageSize}
-                  onChange={(e) => setUpskillPageSize(Number(e.target.value))}
-                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 outline-hidden cursor-pointer"
-                >
-                  <option value={10}>Show 10</option>
-                  <option value={20}>Show 20</option>
-                  <option value={50}>Show 50</option>
-                  <option value={100}>Show All ({filteredUpskillingData.length})</option>
-                </select>
-              </div>
-            </div>
-
-            {/* The Enhanced Upskilling & Cross-Training Target Priority Matrix Table */}
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-950/80 text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-800 uppercase text-[10px] tracking-wider">
-                  <tr>
-                    <th className="py-3.5 px-4">Staff Member</th>
-                    <th className="py-3.5 px-3">Target Station</th>
-                    <th className="py-3.5 px-3 text-center">Current Score</th>
-                    <th className="py-3.5 px-3 text-center">Target Score</th>
-                    <th className="py-3.5 px-3 text-center">Skill Gap</th>
-                    <th className="py-3.5 px-3 text-center">Risk Level</th>
-                    <th className="py-3.5 px-3 text-center">Priority</th>
-                    <th className="py-3.5 px-4 min-w-[320px]">Personalized AI Upskilling Pathway</th>
-                    <th className="py-3.5 px-4 text-center min-w-[140px]">Enrollment &amp; Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-                  {filteredUpskillingData.slice(0, upskillPageSize).map((u, idx) => {
-                    const isEnrolled = !!enrolledPathways[u.Enrollment_Id];
-                    const isLowEfficiencyTrigger = (u.Trigger_Reason || '').includes('Efficiency') || (u.Enrollment_Id || '').includes('EFF');
-                    const score = Number(u.Current_Skill_Score) || 1;
-
-                    return (
-                      <tr
-                        key={u.Enrollment_Id || idx}
-                        className={`transition-colors ${
-                          isLowEfficiencyTrigger
-                            ? 'bg-rose-50/60 dark:bg-rose-950/30 border-l-4 border-l-rose-500'
-                            : isEnrolled
-                              ? 'bg-emerald-50/40 dark:bg-emerald-950/20'
-                              : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                      <button
+                        key={card.key}
+                        type="button"
+                        onClick={() => setUpskillProgramFilter(prev => (card.key === 'ENROLLED' && prev === 'ENROLLED') ? 'ALL' : card.key)}
+                        className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${cIdx === 4 ? 'col-span-2 sm:col-span-1' : ''} ${
+                          isActive
+                            ? 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white text-white dark:text-slate-900 shadow-sm'
+                            : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 text-slate-900 dark:text-white hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
-                        {/* Staff Member */}
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-                              (u.Chef_Name || '').toLowerCase().includes('trainee')
-                                ? 'bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700'
-                                : 'bg-purple-100 dark:bg-purple-900/50 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-700'
-                            }`}>
-                              {(u.Chef_Name || '').toLowerCase().includes('trainee') ? 'TR' : 'CH'}
-                            </div>
-                            <div>
-                              <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                                <span>{u.Chef_Name}</span>
-                                {isLowEfficiencyTrigger && (
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-600 text-white animate-pulse">
-                                    EFF &lt; 50%
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[10px] text-slate-400 dark:text-slate-500 block font-mono font-semibold">
-                                {u.Chef_ID}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* Target Station */}
-                        <td className="py-3.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold">
-                            {u.Target_Station?.includes('Hot Kitchen') && '🔥'}
-                            {u.Target_Station?.includes('Grill') && '🥩'}
-                            {u.Target_Station?.includes('Cold') && '🥗'}
-                            {u.Target_Station?.includes('Pizza') && '🍕'}
-                            {u.Target_Station?.includes('Fryer') && '🍟'}
-                            <span>{u.Target_Station}</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-[11px] font-semibold flex items-center gap-1.5 ${isActive ? 'text-slate-200 dark:text-slate-700' : 'text-slate-500 dark:text-slate-400'}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${isActive && card.key === 'ALL' ? 'bg-white dark:bg-slate-900' : card.dot}`} />
+                            <span>{card.label}</span>
                           </span>
-                        </td>
-
-                        {/* Current Score & < 50% Alert */}
-                        <td className="py-3.5 px-3 text-center">
-                          <div className="font-extrabold text-slate-900 dark:text-white text-xs">
-                            {score} / 5
-                          </div>
-                          <div className="mt-0.5">
-                            {score === 1 && (
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
-                                20% (&lt;50% Critical)
-                              </span>
-                            )}
-                            {score === 2 && (
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                                40% (&lt;50% Alert)
-                              </span>
-                            )}
-                            {score > 2 && (
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800 animate-pulse">
-                                Eff Drop (&lt;50%)
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Target Score */}
-                        <td className="py-3.5 px-3 text-center font-black text-emerald-600 dark:text-emerald-400 text-sm">
-                          {u.Target_Skill_Score} / 5
-                        </td>
-
-                        {/* Skill Gap */}
-                        <td className="py-3.5 px-3 text-center">
-                          <span className="px-2.5 py-1 rounded-full font-black text-xs bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800 shadow-2xs">
-                            +{u.Skill_Gap} pts
-                          </span>
-                        </td>
-
-                        {/* Risk Level */}
-                        <td className="py-3.5 px-3 text-center">
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold tracking-wide uppercase shadow-2xs ${
-                            u.Station_Risk_Level === 'CRITICAL'
-                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800'
-                              : u.Station_Risk_Level === 'HIGH'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
-                          }`}>
-                            {u.Station_Risk_Level}
-                          </span>
-                        </td>
-
-                        {/* Priority */}
-                        <td className="py-3.5 px-3 text-center">
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold tracking-wide uppercase shadow-2xs ${
-                            u.Priority === 'CRITICAL'
-                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800'
-                              : u.Priority === 'HIGH'
-                                ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                          }`}>
-                            {u.Priority}
-                          </span>
-                        </td>
-
-                        {/* AI Upskilling Recommendation & Pathway */}
-                        <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
-                          <div className="space-y-1.5">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider flex items-center gap-1 ${
-                                u.Program_Type === 'Supervised Apprenticeship'
-                                  ? 'bg-purple-100 text-purple-900 dark:bg-purple-950 dark:text-purple-200 border border-purple-300 dark:border-purple-800'
-                                  : u.Program_Type === 'Targeted Culinary Course'
-                                    ? 'bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200 border border-blue-300 dark:border-blue-800'
-                                    : 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-800'
-                              }`}>
-                                {u.Program_Type === 'Supervised Apprenticeship' && <ChefHat className="h-3 w-3" />}
-                                {u.Program_Type === 'Targeted Culinary Course' && <GraduationCap className="h-3 w-3" />}
-                                {u.Program_Type === 'Cross-Station Training' && <RefreshCw className="h-3 w-3" />}
-                                <span>{u.Program_Type}</span>
-                              </span>
-                              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                                ⏱️ {u.Duration}
-                              </span>
-                            </div>
-
-                            <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
-                              {u.Program_Title || u.Recommended_Action}
-                            </div>
-
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2 flex-wrap">
-                              <span className="font-medium">👨‍🏫 Mentor: <strong className="text-slate-700 dark:text-slate-300 font-bold">{u.Mentor}</strong></span>
-                              <span className="text-slate-300 dark:text-slate-700">•</span>
-                              <span className="text-[10px] text-purple-700 dark:text-purple-300 font-semibold">{u.Trigger_Reason}</span>
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* Action / Enrollment Button */}
-                        <td className="py-3.5 px-4 text-center">
-                          {isEnrolled ? (
-                            <div className="space-y-1">
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 font-extrabold text-[11px] shadow-2xs">
-                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                                <span>Enrolled</span>
-                              </span>
-                              <span className="block text-[9px] text-slate-400 font-medium">
-                                Active In Progress
-                              </span>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => handleEnrollUpskillPathway(u)}
-                              className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-95 text-white font-extrabold text-[11px] shadow-xs cursor-pointer flex items-center justify-center gap-1.5 mx-auto transition-transform w-full max-w-[130px]"
-                            >
-                              <Zap className="h-3 w-3" />
-                              <span>Enroll Now</span>
-                            </button>
-                          )}
-                        </td>
-                      </tr>
+                        </div>
+                        <div className="mt-2 text-2xl font-bold tracking-tight tabular-nums">
+                          {card.count}
+                        </div>
+                        <div className={`text-[10.5px] mt-0.5 truncate ${isActive ? 'text-slate-300 dark:text-slate-500' : 'text-slate-400 dark:text-slate-500'}`}>
+                          {card.sub}
+                        </div>
+                      </button>
                     );
                   })}
-                </tbody>
-              </table>
-
-              {filteredUpskillingData.length === 0 && (
-                <div className="p-8 text-center text-slate-500 dark:text-slate-400 space-y-2">
-                  <p className="text-sm font-bold">No pathways match your current filter or search criteria.</p>
-                  <button
-                    onClick={() => { setUpskillProgramFilter('ALL'); setUpskillStationFilter('ALL'); setUpskillSearchQuery(''); }}
-                    className="text-xs font-bold text-purple-600 dark:text-purple-400 underline cursor-pointer"
-                  >
-                    Reset all filters
-                  </button>
                 </div>
-              )}
-            </div>
 
-            {/* Table Footer with Pathway Count & Show More Controls */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <div>
-                Showing <strong className="text-slate-800 dark:text-slate-200 font-bold">{Math.min(filteredUpskillingData.length, upskillPageSize)}</strong> of <strong className="text-slate-800 dark:text-slate-200 font-bold">{filteredUpskillingData.length}</strong> identified pathways
-                {filteredUpskillingData.length !== upskillingData.length && ` (filtered from ${upskillingData.length} total)`}
+                {/* Clean Single-Line Toolbar: Active Filter Label + Search + Smart Dropdowns */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-950/50 p-2.5 rounded-2xl border border-slate-200/80 dark:border-slate-800">
+                  <div className="flex items-center gap-2 flex-wrap px-1">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                      {upskillProgramFilter === 'ALL'
+                        ? `All Actionable Pathways (${filteredUpskillingData.length})`
+                        : upskillProgramFilter === 'ENROLLED'
+                          ? `Enrolled Pathways (${filteredUpskillingData.length})`
+                          : `${upskillProgramFilter} (${filteredUpskillingData.length})`}
+                    </span>
+                    {(upskillProgramFilter !== 'ALL' || upskillStationFilter !== 'ALL' || upskillSearchQuery.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUpskillProgramFilter('ALL');
+                          setUpskillStationFilter('ALL');
+                          setUpskillSearchQuery('');
+                        }}
+                        className="px-2 py-0.5 rounded-lg text-[10px] font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer flex items-center gap-1"
+                      >
+                        <X className="h-3 w-3" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Station Filter & Search */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="relative">
+                      <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={upskillSearchQuery}
+                        onChange={(e) => setUpskillSearchQuery(e.target.value)}
+                        placeholder="Search chef, ID, course..."
+                        className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 outline-hidden w-44 sm:w-52 placeholder:text-slate-400"
+                      />
+                      {upskillSearchQuery && (
+                        <button
+                          onClick={() => setUpskillSearchQuery('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Smart Custom Kitchen Station Filter */}
+                    {(() => {
+                      const upStations = [
+                        { value: 'ALL', label: 'All Kitchen Stations', Icon: Layers, iconBg: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
+                        { value: 'Seafood', label: 'Seafood', Icon: Flame, iconBg: 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300' },
+                        { value: 'Pizza', label: 'Pizza', Icon: Pizza, iconBg: 'bg-orange-100 text-orange-700 dark:bg-orange-950/70 dark:text-orange-300' },
+                        { value: 'Cold Salad', label: 'Cold Salad', Icon: Utensils, iconBg: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300' },
+                        { value: 'Dessert', label: 'Dessert', Icon: Sparkles, iconBg: 'bg-pink-100 text-pink-700 dark:bg-pink-950/70 dark:text-pink-300' },
+                        { value: 'Beverages', label: 'Beverages', Icon: Coffee, iconBg: 'bg-violet-100 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300' }
+                      ];
+                      const activeUpSt = upStations.find(o => o.value === upskillStationFilter) || upStations[0];
+                      const ActiveUpIcon = activeUpSt.Icon;
+
+                      return (
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowUpskillStationMenu(prev => !prev);
+                              setShowUpskillPageMenu(false);
+                            }}
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-all shadow-2xs ${
+                              upskillStationFilter !== 'ALL'
+                                ? 'bg-white dark:bg-slate-900 border-purple-400 dark:border-purple-600 text-slate-900 dark:text-white ring-2 ring-purple-500/15'
+                                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-purple-300'
+                            }`}
+                          >
+                            <span className={`p-1 rounded-lg ${activeUpSt.iconBg}`}>
+                              <ActiveUpIcon className="h-3 w-3" />
+                            </span>
+                            <span>{activeUpSt.label}</span>
+                            <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${showUpskillStationMenu ? 'rotate-180' : ''}`} />
+                          </button>
+
+                          {showUpskillStationMenu && (
+                            <>
+                              <div className="fixed inset-0 z-30" onClick={() => setShowUpskillStationMenu(false)} />
+                              <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-1.5 z-40 space-y-0.5 animate-fade-in">
+                                {upStations.map((opt) => {
+                                  const OptIcon = opt.Icon;
+                                  const isSel = upskillStationFilter === opt.value;
+                                  return (
+                                    <button
+                                      key={opt.value}
+                                      type="button"
+                                      onClick={() => {
+                                        setUpskillStationFilter(opt.value);
+                                        setShowUpskillStationMenu(false);
+                                      }}
+                                      className={`w-full text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                        isSel
+                                          ? 'bg-purple-50 dark:bg-purple-950/50 text-purple-900 dark:text-purple-200 font-extrabold'
+                                          : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold'
+                                      }`}
+                                    >
+                                      <span className="flex items-center gap-2 text-xs">
+                                        <span className={`p-1.5 rounded-lg ${opt.iconBg}`}>
+                                          <OptIcon className="h-3.5 w-3.5" />
+                                        </span>
+                                        <span>{opt.label}</span>
+                                      </span>
+                                      {isSel && <Check className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Smart Custom Page Size Dropdown */}
+                    {(() => {
+                      const pageOptions = [
+                        { value: 10, label: 'Show 10' },
+                        { value: 20, label: 'Show 20' },
+                        { value: 50, label: 'Show 50' },
+                        { value: 100, label: `Show All (${filteredUpskillingData.length})` }
+                      ];
+                      const activePage = pageOptions.find(o => o.value === upskillPageSize) || pageOptions[3];
+
+                      return (
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowUpskillPageMenu(prev => !prev);
+                              setShowUpskillStationMenu(false);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-purple-300 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs"
+                          >
+                            <span>{activePage.label}</span>
+                            <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${showUpskillPageMenu ? 'rotate-180' : ''}`} />
+                          </button>
+
+                          {showUpskillPageMenu && (
+                            <>
+                              <div className="fixed inset-0 z-30" onClick={() => setShowUpskillPageMenu(false)} />
+                              <div className="absolute right-0 mt-2 w-36 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-1.5 z-40 space-y-0.5 animate-fade-in">
+                                {pageOptions.map((opt) => {
+                                  const isSel = upskillPageSize === opt.value;
+                                  return (
+                                    <button
+                                      key={opt.value}
+                                      type="button"
+                                      onClick={() => {
+                                        setUpskillPageSize(opt.value);
+                                        setShowUpskillPageMenu(false);
+                                      }}
+                                      className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between cursor-pointer transition-colors ${
+                                        isSel
+                                          ? 'bg-purple-50 dark:bg-purple-950/50 text-purple-900 dark:text-purple-200 font-extrabold'
+                                          : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold'
+                                      }`}
+                                    >
+                                      <span>{opt.label}</span>
+                                      {isSel && <Check className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
+
+                {/* Enterprise Upskilling Pathway Table */}
+                <div className="overflow-x-auto rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        <th className="py-3 pl-5 pr-3">Staff Member</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Station &amp; Proficiency</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Priority</th>
+                        <th className="py-3 px-4">Training Pathway</th>
+                        <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {filteredUpskillingData.slice(0, upskillPageSize).map((u, idx) => {
+                        const isEnrolled = !!enrolledPathways[u.Enrollment_Id];
+                        const isLowEfficiencyTrigger = (u.Trigger_Reason || '').includes('Efficiency') || (u.Enrollment_Id || '').includes('EFF');
+                        const score = Math.min(5, Math.max(1, Number(u.Current_Skill_Score) || 1));
+                        const targetScore = Math.min(5, Math.max(score, Number(u.Target_Skill_Score) || 4));
+                        const isJunior = /(trainee|commis ii|commis iii)/i.test(u.Chef_Name || '');
+                        const cleanChefName = String(u.Chef_Name || '').replace(/\s*\([^)]*\)/g, '').trim();
+                        const roleParen = (String(u.Chef_Name || '').match(/\(([^)]+)\)/) || [])[1] || (isJunior ? 'Trainee' : 'Line Chef');
+                        const initials = cleanChefName
+                          .replace(/^(Chef|Trainee)\s+/i, '')
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map(w => w[0]?.toUpperCase())
+                          .join('') || 'ST';
+                        const cleanDuration = String(u.Duration || '').replace(/\s*\([^)]*\)/g, '').trim();
+                        const cleanProgramTitle = String(u.Program_Title || u.Recommended_Action || '')
+                          .replace(/^(Targeted Course:|3-Month Supervised Apprenticeship:|2-Month Supervised Apprenticeship:|14-Day Cross-Station Rotation:|14-Day Cross-Station Immersion:|14-Day Accelerated Cross-Training:|10-Day Rotational Cross-Training:|10-Day Cross-Station Rotation:)\s*/i, '')
+                          .replace(/\s*\(\d+\s*(Weeks?|Days?|Months?)\)\s*$/i, '')
+                          .trim();
+
+                        return (
+                          <tr
+                            key={u.Enrollment_Id || idx}
+                            className={`group transition-colors ${
+                              isLowEfficiencyTrigger
+                                ? 'bg-rose-50/40 dark:bg-rose-950/20'
+                                : isEnrolled
+                                  ? 'bg-emerald-50/25 dark:bg-emerald-950/15'
+                                  : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            {/* 1. Staff Member */}
+                            <td className="py-3.5 pl-5 pr-3 align-middle">
+                              <div className="flex items-center gap-3">
+                                <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 tracking-tight">
+                                  {initials}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                                      {cleanChefName}
+                                    </span>
+                                    {isLowEfficiencyTrigger && (
+                                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-600 text-white">
+                                        &lt;50% Eff
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
+                                    <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">{u.Chef_ID}</span>
+                                    <span className="text-slate-300 dark:text-slate-700">&middot;</span>
+                                    <span className="truncate">{roleParen}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* 2. Station & Segmented Skill Bar */}
+                            <td className="py-3.5 px-3 align-middle whitespace-nowrap">
+                              <div className="text-[12px] font-semibold text-slate-800 dark:text-slate-200">
+                                {u.Target_Station}
+                              </div>
+                              <div className="flex items-center gap-2 mt-1.5">
+                                <div className="flex items-center gap-0.5" title={`Current: ${score}/5 • Target: ${targetScore}/5`}>
+                                  {[1, 2, 3, 4, 5].map((seg) => (
+                                    <span
+                                      key={seg}
+                                      className={`h-1.5 w-3.5 rounded-xs ${
+                                        seg <= score
+                                          ? (score <= 2 ? 'bg-amber-500' : 'bg-slate-800 dark:bg-slate-200')
+                                          : seg <= targetScore
+                                            ? 'bg-emerald-300/70 dark:bg-emerald-700/60'
+                                            : 'bg-slate-200 dark:bg-slate-800'
+                                      }`}
+                                    />
+                                  ))}
+                                </div>
+                                <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                                  {score}/5 <span className="text-slate-300 dark:text-slate-600">&rarr;</span> <span className="text-emerald-600 dark:text-emerald-400">{targetScore}/5</span>
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* 3. Subtle Status-Dot Priority */}
+                            <td className="py-3.5 px-3 align-middle whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                                <span className={`w-2 h-2 rounded-full ${
+                                  u.Priority === 'CRITICAL'
+                                    ? 'bg-rose-500'
+                                    : u.Priority === 'HIGH'
+                                      ? 'bg-amber-500'
+                                      : 'bg-sky-500'
+                                }`} />
+                                <span>
+                                  {u.Priority === 'CRITICAL' ? 'Critical' : u.Priority === 'HIGH' ? 'High' : 'Medium'}
+                                </span>
+                              </span>
+                            </td>
+
+                            {/* 4. Clean Training Pathway */}
+                            <td className="py-3.5 px-4 align-middle">
+                              <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white leading-snug">
+                                {cleanProgramTitle}
+                              </div>
+                              <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
+                                <span className={`font-semibold ${
+                                  u.Program_Type === 'Supervised Apprenticeship'
+                                    ? 'text-rose-700 dark:text-rose-400'
+                                    : u.Program_Type === 'Targeted Culinary Course'
+                                      ? 'text-blue-700 dark:text-blue-400'
+                                      : 'text-emerald-700 dark:text-emerald-400'
+                                }`}>
+                                  {u.Program_Type}
+                                </span>
+                                <span className="text-slate-300 dark:text-slate-700">&middot;</span>
+                                <span>{cleanDuration}</span>
+                                <span className="text-slate-300 dark:text-slate-700">&middot;</span>
+                                <span>Mentor: <span className="text-slate-700 dark:text-slate-300 font-medium">{u.Mentor}</span></span>
+                              </div>
+                            </td>
+
+                            {/* 5. Refined Single-Line Action */}
+                            <td className="py-3.5 pl-3 pr-5 align-middle text-right whitespace-nowrap">
+                              {isEnrolled ? (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-semibold">
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Enrolled</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleEnrollUpskillPathway(u)}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-[11px] font-semibold transition-colors cursor-pointer shadow-2xs"
+                                >
+                                  <span>Enroll</span>
+                                  <ArrowRight className="h-3 w-3 opacity-70" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {filteredUpskillingData.length === 0 && (
+                    <div className="p-8 text-center text-slate-500 dark:text-slate-400 space-y-2">
+                      <p className="text-sm font-bold">No pathways match your current filter or search criteria.</p>
+                      <button
+                        onClick={() => { setUpskillProgramFilter('ALL'); setUpskillStationFilter('ALL'); setUpskillSearchQuery(''); }}
+                        className="text-xs font-bold text-purple-600 dark:text-purple-400 underline cursor-pointer"
+                      >
+                        Reset all filters
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Table Footer with Pathway Count & Show More Controls */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div>
+                    Showing <strong className="text-slate-800 dark:text-slate-200 font-bold">{Math.min(filteredUpskillingData.length, upskillPageSize)}</strong> of <strong className="text-slate-800 dark:text-slate-200 font-bold">{filteredUpskillingData.length}</strong> identified pathways
+                    {filteredUpskillingData.length !== upskillingData.length && ` (filtered from ${upskillingData.length} total)`}
+                  </div>
+
+                  {filteredUpskillingData.length > upskillPageSize && (
+                    <button
+                      onClick={() => setUpskillPageSize(prev => prev + 15)}
+                      className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer transition-all self-start sm:self-auto"
+                    >
+                      Load Next 15 Pathways ({filteredUpskillingData.length - upskillPageSize} remaining)
+                    </button>
+                  )}
+                </div>
               </div>
-
-              {filteredUpskillingData.length > upskillPageSize && (
-                <button
-                  onClick={() => setUpskillPageSize(prev => prev + 15)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer transition-all self-start sm:self-auto"
-                >
-                  Load Next 15 Pathways ({filteredUpskillingData.length - upskillPageSize} remaining)
-                </button>
-              )}
-            </div>
-          </div>
-          </>
+            </>
           )}
 
           {/* ========================================================================= */}
@@ -6979,11 +9220,10 @@ export default function KitchenStaffDashboard({
                       <button
                         type="button"
                         onClick={() => setAdminStaffView('onboard')}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                          adminStaffView === 'onboard'
-                            ? 'bg-emerald-700 text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${adminStaffView === 'onboard'
+                          ? 'bg-emerald-700 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
                       >
                         <UserPlus className="h-3.5 w-3.5" />
                         <span>Add New Staff Member</span>
@@ -6991,25 +9231,16 @@ export default function KitchenStaffDashboard({
                       <button
                         type="button"
                         onClick={() => setAdminStaffView('matrix')}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                          adminStaffView === 'matrix'
-                            ? 'bg-emerald-700 text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${adminStaffView === 'matrix'
+                          ? 'bg-emerald-700 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
                       >
                         <Database className="h-3.5 w-3.5" />
                         <span>Staff Skill & Station Allocation Matrix</span>
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setStaffSubTab('directory')}
-                      className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all flex items-center gap-2 cursor-pointer"
-                    >
-                      <Users className="h-4 w-4" />
-                      <span>View Directory ({data?.staff?.length || 30})</span>
-                    </button>
                   </div>
                 </div>
 
@@ -7025,7 +9256,7 @@ export default function KitchenStaffDashboard({
                           {lastAddedStaff.name} ({lastAddedStaff.emp_id}) was successfully registered!
                         </div>
                         <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                          Assigned to <span className="font-bold">{lastAddedStaff.assigned_station}</span> • Shift: {lastAddedStaff.shift} • Efficiency: {lastAddedStaff.efficiency_rating}%
+                          Assigned to <span className="font-bold">{lastAddedStaff.assigned_station}</span> • Shift: {lastAddedStaff.shift} • Efficiency: {lastAddedStaff.performance_metrics?.status === 'calculated' ? `${lastAddedStaff.efficiency_rating}%` : 'Collecting KDS data'}
                         </div>
                       </div>
                     </div>
@@ -7049,641 +9280,733 @@ export default function KitchenStaffDashboard({
                 )}
               </div>
 
-              {/* VIEW 1: STAFF SKILL & STATION ALLOCATION MATRIX (ADMIN VIEW) */}
-              {adminStaffView === 'matrix' && (
-                <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4 animate-fade-in">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+              {/* VIEW 1: STAFF SKILL & STATION ALLOCATION MATRIX (ENTERPRISE ADMIN VIEW) */}
+              {adminStaffView === 'matrix' && (() => {
+                const matrixRows = filteredStaffList;
+                const avgStationScore = (col) => {
+                  if (!matrixRows.length) return '0.0';
+                  const sum = matrixRows.reduce((acc, r) => acc + (Number(r[col]) || 0), 0);
+                  return (sum / matrixRows.length).toFixed(1);
+                };
+                const calcEffRows = matrixRows.filter(r => r.performance_metrics?.status === 'calculated' && Number.isFinite(Number(r.efficiency_rating)));
+                const avgMatrixEff = calcEffRows.length > 0
+                  ? Math.round(calcEffRows.reduce((acc, r) => acc + Number(r.efficiency_rating), 0) / calcEffRows.length)
+                  : null;
+
+                return (
+                <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden animate-fade-in">
+                  {/* Top Header & Segmented Tier Controls */}
+                  <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Database className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                        Staff Skill & Station Allocation Matrix
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Complete workforce roster with station skill ratings, shift allocations, and efficiency benchmarks
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+                          Staff Skill &amp; Station Allocation Matrix
+                        </h3>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
+                          {matrixRows.length} staff
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Outlined cell marks each chef&apos;s primary home station &middot; click Edit to adjust ratings
                       </p>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      {/* Segmented Tier Switcher */}
+                      <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold">
+                        {[
+                          { key: '', label: 'All' },
+                          { key: 'senior_lead', label: 'Leads' },
+                          { key: 'float_specialist', label: 'Floats' },
+                          { key: 'mid_level', label: 'Mid-Level' },
+                          { key: 'junior_trainee', label: 'Trainees' }
+                        ].map(tab => {
+                          const active = (tab.key === '' && (!staffTierFilter || staffTierFilter === 'all')) || staffTierFilter === tab.key;
+                          return (
+                            <button
+                              key={tab.key || 'all'}
+                              type="button"
+                              onClick={() => setStaffTierFilter(tab.key === '' ? 'all' : tab.key)}
+                              className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
+                                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Search Input */}
+                      <div className="relative">
+                        <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={staffSearchQuery}
+                          onChange={(e) => setStaffSearchQuery(e.target.value)}
+                          placeholder="Filter staff..."
+                          className="pl-8 pr-7 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white outline-hidden focus:border-slate-400 w-44"
+                        />
+                        {staffSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setStaffSearchQuery("")}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 dark:bg-slate-950/80 text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-800 uppercase text-[10px]">
+                  {/* Scrollable Sticky-Header Heatmap Table */}
+                  <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-xs border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                         <tr>
-                          <th className="py-3 px-4">Staff Member</th>
-                          <th className="py-3 px-3">Primary Bay</th>
-                          <th className="py-3 px-3">Shift Hours</th>
-                          <th className="py-3 px-3 text-center">Efficiency</th>
-                          <th className="py-3 px-2 text-center">Hot Kitchen</th>
-                          <th className="py-3 px-2 text-center">Grill</th>
-                          <th className="py-3 px-2 text-center">Cold Salad</th>
-                          <th className="py-3 px-2 text-center">Pizza</th>
-                          <th className="py-3 px-2 text-center">Fryer</th>
-                          <th className="py-3 px-4">Identified Skill-Gap</th>
-                          <th className="py-3 px-3 text-center">Actions</th>
+                          <th className="py-2.5 pl-5 pr-3">Staff Member</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Station &amp; Shift</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Efficiency</th>
+                          <th className="py-2.5 px-2 text-center whitespace-nowrap">Seafood</th>
+                          <th className="py-2.5 px-2 text-center whitespace-nowrap">Dessert</th>
+                          <th className="py-2.5 px-2 text-center whitespace-nowrap">Cold Salad</th>
+                          <th className="py-2.5 px-2 text-center whitespace-nowrap">Pizza</th>
+                          <th className="py-2.5 px-2 text-center whitespace-nowrap">Beverages</th>
+                          <th className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-                        {filteredStaffList.map((m) => (
-                          <tr key={m.id || m.emp_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-2">
-                                <span className="font-extrabold text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                  {m.emp_id || m.id}
-                                </span>
-                                <div>
-                                  <div className="font-bold text-slate-900 dark:text-white">{m.name}</div>
-                                  <div className="text-[10px] text-slate-500 dark:text-slate-400">{m.skill_level}</div>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                        {matrixRows.map((m) => {
+                          const cleanName = String(m.name || '').replace(/\s*\([^)]*\)/g, '').trim();
+                          const roleShort = (String(m.name || '').match(/\(([^)]+)\)/) || [])[1] || String(m.skill_level || '').replace(/\s*\([^)]*\)/g, '').trim();
+                          const initials = cleanName
+                            .replace(/^(Chef|Trainee)\s+/i, '')
+                            .split(/\s+/)
+                            .filter(Boolean)
+                            .slice(0, 2)
+                            .map(w => w[0]?.toUpperCase())
+                            .join('') || 'ST';
+                          const tier = getStaffWorkforceTier(m);
+                          const tierDot = tier === 'senior_lead'
+                            ? 'bg-amber-500'
+                            : tier === 'float_specialist'
+                              ? 'bg-sky-500'
+                              : tier === 'junior_trainee'
+                                ? 'bg-purple-500'
+                                : 'bg-emerald-500';
+                          const isCalc = m.performance_metrics?.status === 'calculated';
+                          const effNum = Number(m.efficiency_rating) || 0;
+                          const assignedLow = String(m.assigned_station || '').toLowerCase();
+
+                          const renderSkillCell = (rawVal, stationLabel) => {
+                            const v = Math.min(5, Math.max(1, Number(rawVal) || 3));
+                            const isHome = assignedLow.includes(stationLabel.toLowerCase());
+                            const cls = v === 5
+                              ? 'bg-emerald-600 text-white font-bold'
+                              : v === 4
+                                ? 'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 font-semibold'
+                                : v === 3
+                                  ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 font-semibold'
+                                  : v === 2
+                                    ? 'bg-amber-100/80 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-semibold'
+                                    : 'bg-rose-100/80 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 font-semibold';
+                            return (
+                              <span
+                                title={`${stationLabel}: ${v}/5${isHome ? ' (Primary Home Station)' : ''}`}
+                                className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[11px] font-mono tabular-nums transition-transform ${cls} ${
+                                  isHome ? 'ring-2 ring-slate-900/75 dark:ring-white/80 ring-offset-1 dark:ring-offset-slate-900' : ''
+                                }`}
+                              >
+                                {v}
+                              </span>
+                            );
+                          };
+
+                          return (
+                            <tr key={m.id || m.emp_id} className="group hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors">
+                              {/* 1. Staff Member */}
+                              <td className="py-2.5 pl-5 pr-3 align-middle">
+                                <div className="flex items-center gap-2.5">
+                                  <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-[10.5px] font-bold text-slate-700 dark:text-slate-200 shrink-0">
+                                    {initials}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tierDot}`} />
+                                      <span className="text-[12.5px] font-semibold text-slate-900 dark:text-white truncate">{cleanName}</span>
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                                      <span className="font-mono text-[10px] text-slate-400">{m.emp_id || m.id}</span>
+                                      <span className="text-slate-300 dark:text-slate-700">&middot;</span>
+                                      <span className="truncate">{roleShort}</span>
+                                    </div>
+                                  </div>
                                 </div>
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 text-slate-700 dark:text-slate-300 font-medium">{m.assigned_station}</td>
-                            <td className="py-3 px-3 text-slate-500 dark:text-slate-400 text-[11px]">{m.shift || '10:00 AM - 08:30 PM'}</td>
-                            <td className="py-3 px-3 text-center">
-                              <span className="font-extrabold text-emerald-600 dark:text-emerald-400">{m.efficiency_rating ?? 85}%</span>
-                            </td>
-                            <td className="py-3 px-2 text-center">
-                              <span className="px-2 py-0.5 rounded font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{m.hot_kitchen || 4}★</span>
-                            </td>
-                            <td className="py-3 px-2 text-center">
-                              <span className="px-2 py-0.5 rounded font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{m.grill_station || 4}★</span>
-                            </td>
-                            <td className="py-3 px-2 text-center">
-                              <span className="px-2 py-0.5 rounded font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{m.cold_salad || 4}★</span>
-                            </td>
-                            <td className="py-3 px-2 text-center">
-                              <span className="px-2 py-0.5 rounded font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{m.pizza_station || 4}★</span>
-                            </td>
-                            <td className="py-3 px-2 text-center">
-                              <span className="px-2 py-0.5 rounded font-bold bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{m.fryer_station || 4}★</span>
-                            </td>
-                            <td className="py-3 px-4 text-slate-600 dark:text-slate-300 text-[11px]">
-                              {m.skill_gap || 'Foundation Line Pace'}
-                            </td>
-                            <td className="py-3 px-3 text-center whitespace-nowrap">
-                              <div className="flex items-center justify-center gap-1.5">
-                                <button
-                                  onClick={() => handleOpenEditStaff(m)}
-                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 dark:bg-slate-800 dark:hover:bg-emerald-950/60 text-slate-600 hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-400 transition-colors cursor-pointer shadow-2xs"
-                                  title={`Edit profile for ${m.name}`}
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  onClick={() => setDeletingStaff(m)}
-                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-600 hover:text-rose-700 dark:text-slate-300 dark:hover:text-rose-400 transition-colors cursor-pointer shadow-2xs"
-                                  title={`Delete ${m.name}`}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
+                              </td>
+
+                              {/* 2. Station & Shift */}
+                              <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                                <div className="text-[12px] font-semibold text-slate-800 dark:text-slate-200">
+                                  {m.assigned_station}
+                                </div>
+                                <div className="text-[10.5px] text-slate-400 dark:text-slate-500">
+                                  {m.shift || '07:00 AM - 04:00 PM'}
+                                </div>
+                              </td>
+
+                              {/* 3. Efficiency */}
+                              <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                                {isCalc ? (
+                                  <div className="space-y-1">
+                                    <div className="flex items-baseline gap-1.5">
+                                      <span className={`text-[12px] font-bold font-mono tabular-nums ${
+                                        effNum >= 80
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : effNum >= 65
+                                            ? 'text-amber-600 dark:text-amber-400'
+                                            : 'text-rose-600 dark:text-rose-400'
+                                      }`}>
+                                        {effNum}%
+                                      </span>
+                                      <span className="text-[10px] text-slate-400">
+                                        {m.performance_metrics?.source === 'hybrid'
+                                          ? 'Live+Hist'
+                                          : m.performance_metrics?.source === 'historical'
+                                            ? '30d'
+                                            : m.performance_metrics?.source === 'simulated'
+                                              ? 'Sim'
+                                              : 'Live'}
+                                      </span>
+                                    </div>
+                                    <div className="w-16 h-1 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${effNum >= 80 ? 'bg-emerald-500' : effNum >= 65 ? 'bg-amber-500' : 'bg-rose-500'}`}
+                                        style={{ width: `${Math.min(100, Math.max(0, effNum))}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] font-medium text-slate-400">
+                                    Collecting ({m.performance_metrics?.live_sample_size ?? m.performance_metrics?.sample_size ?? 0}/5)
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* 4-8. 5-Station Skill Heatmap Cells */}
+                              <td className="py-2.5 px-2 text-center align-middle">{renderSkillCell(m.hot_kitchen, 'Seafood')}</td>
+                              <td className="py-2.5 px-2 text-center align-middle">{renderSkillCell(m.grill_station, 'Dessert')}</td>
+                              <td className="py-2.5 px-2 text-center align-middle">{renderSkillCell(m.cold_salad, 'Cold Salad')}</td>
+                              <td className="py-2.5 px-2 text-center align-middle">{renderSkillCell(m.pizza_station, 'Pizza')}</td>
+                              <td className="py-2.5 px-2 text-center align-middle">{renderSkillCell(m.fryer_station, 'Beverages')}</td>
+
+                              {/* 9. Actions */}
+                              <td className="py-2.5 pl-3 pr-5 align-middle text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1 opacity-75 group-hover:opacity-100 transition-opacity">
+                                  <button
+                                    type="button"
+                                    disabled={issuingLoginEmpId === String(m.emp_id || m.id || '').toUpperCase()}
+                                    onClick={() => handleAdminIssueLogin(m)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 dark:text-slate-400 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors cursor-pointer disabled:opacity-40"
+                                    title={`Issue / Reset Login for ${cleanName}`}
+                                  >
+                                    <Key className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditStaff(m)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                    title={`Edit ${cleanName}`}
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeletingStaff(m)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                                    title={`Remove ${cleanName}`}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* VIEW 2: ADD NEW STAFF MEMBER (ADMIN ONBOARDING VIEW) */}
               {adminStaffView === 'onboard' && (
-              /* Form & Live Preview Grid */
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-                
-                {/* LEFT: Onboarding Form (7 Columns) */}
-                <form onSubmit={handleRegisterStaff} className="xl:col-span-7 space-y-6">
-                  
-                  {/* Card 1: Staff Identification & Role */}
-                  <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
-                    <div className="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
-                      <ChefHat className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
-                        1. Staff Identification & Culinary Role
-                      </h4>
-                    </div>
+                /* Form & Live Preview Grid */
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Full Name */}
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Chef / Staff Full Name <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={newStaffForm.name}
-                          onChange={(e) => setNewStaffForm(prev => ({ ...prev, name: e.target.value }))}
-                          placeholder="e.g. Chef Nuwan Bandara"
-                          className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                        />
+                  {/* LEFT: Onboarding Form (7 Columns) */}
+                  <form onSubmit={handleRegisterStaff} className="xl:col-span-7 space-y-6">
+
+                    {/* Card 1: Staff Identification & Role */}
+                    <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
+                      <div className="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+                        <ChefHat className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
+                          1. Staff Identification & Culinary Role
+                        </h4>
                       </div>
 
-                      {/* Employee ID */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                            Employee ID
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {/* Full Name */}
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Chef / Staff Full Name <span className="text-rose-500">*</span>
                           </label>
-                          <span className="text-[10px] text-slate-400">Auto-assigned</span>
+                          <input
+                            type="text"
+                            required
+                            value={newStaffForm.name}
+                            onChange={(e) => setNewStaffForm(prev => ({ ...prev, name: e.target.value }))}
+                            placeholder="e.g. Chef Nuwan Bandara"
+                            className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                          />
                         </div>
-                        <input
-                          type="text"
-                          value={newStaffForm.emp_id}
-                          onChange={(e) => setNewStaffForm(prev => ({ ...prev, emp_id: e.target.value }))}
-                          placeholder={`EMP${(data?.staff?.length || 30) + 1}`}
-                          className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                        />
-                      </div>
 
-                      {/* Role / Designation */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Kitchen Role / Designation
-                        </label>
-                        <select
-                          value={newStaffForm.role}
-                          onChange={(e) => {
-                            const newRole = e.target.value;
-                            setNewStaffForm(prev => {
-                              const derived = computeDerivedStaffMetrics(prev, newRole, prev.base_station);
-                              return {
+                        {/* Employee ID */}
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                              Employee ID
+                            </label>
+                            <span className="text-[10px] text-slate-400">Auto-assigned</span>
+                          </div>
+                          <input
+                            type="text"
+                            value={newStaffForm.emp_id}
+                            onChange={(e) => setNewStaffForm(prev => ({ ...prev, emp_id: e.target.value }))}
+                            placeholder={`EMP${(data?.staff?.length || 30) + 1}`}
+                            className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                          />
+                        </div>
+
+                        {/* Role / Designation */}
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Kitchen Role / Designation
+                          </label>
+                          <select
+                            value={newStaffForm.role}
+                            onChange={(e) => {
+                              const newRole = e.target.value;
+                              setNewStaffForm(prev => ({
                                 ...prev,
                                 role: newRole,
-                                career_progression: derived.derivedProgression
-                              };
-                            });
-                          }}
-                          className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-hidden cursor-pointer"
-                        >
-                          <option value="Executive Chef (Level 5)">Executive Chef (Level 5)</option>
-                          <option value="Executive Sous Chef (Level 4)">Executive Sous Chef (Level 4)</option>
-                          <option value="Chef de Partie (Level 3)">Chef de Partie - CDP (Level 3)</option>
-                          <option value="Demi Chef de Partie (Level 3)">Demi Chef de Partie (Level 3)</option>
-                          <option value="Station Line Specialist (Level 3)">Station Line Specialist (Level 3)</option>
-                          <option value="Commis I (Level 2)">Commis I (Level 2)</option>
-                          <option value="Commis II (Level 2)">Commis II (Level 2)</option>
-                          <option value="Kitchen Trainee (Level 1)">Kitchen Trainee / Apprentice (Level 1)</option>
-                        </select>
-                      </div>
+                                ...getSmartStarPreset(newRole, prev.base_station)
+                              }));
+                            }}
+                            className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-hidden cursor-pointer"
+                          >
+                            <option value="Executive Chef (Level 5)">Executive Chef (Level 5)</option>
+                            <option value="Executive Sous Chef (Level 4)">Executive Sous Chef (Level 4)</option>
+                            <option value="Station Lead (Level 4)">Station Lead (Level 4)</option>
+                            <option value="Float Specialist (Level 3)">Float Specialist (Multi-Station Surge)</option>
+                            <option value="Chef de Partie (Level 3)">Chef de Partie - CDP (Level 3)</option>
+                            <option value="Demi Chef de Partie (Level 3)">Demi Chef de Partie (Level 3)</option>
+                            <option value="Commis I (Level 2)">Commis I (Level 2)</option>
+                            <option value="Commis II (Level 2)">Commis II (Level 2)</option>
+                            <option value="Kitchen Trainee (Level 1)">Kitchen Trainee / Apprentice (Level 1)</option>
+                          </select>
+                        </div>
 
-                      {/* Phone Contact */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Contact / Mobile Number
-                        </label>
-                        <input
-                          type="text"
-                          value={newStaffForm.contact_phone}
-                          onChange={(e) => setNewStaffForm(prev => ({ ...prev, contact_phone: e.target.value }))}
-                          placeholder="+94 77 123 4567"
-                          className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                        />
-                      </div>
+                        {/* Phone Contact */}
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Contact / Mobile Number
+                          </label>
+                          <input
+                            type="text"
+                            value={newStaffForm.contact_phone}
+                            onChange={(e) => setNewStaffForm(prev => ({ ...prev, contact_phone: e.target.value }))}
+                            placeholder="+94 77 123 4567"
+                            className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                          />
+                        </div>
 
-                      {/* Joining Date */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Joining / Effective Date
-                        </label>
-                        <input
-                          type="date"
-                          value={newStaffForm.join_date}
-                          onChange={(e) => setNewStaffForm(prev => ({ ...prev, join_date: e.target.value }))}
-                          className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                        />
+                        {/* Joining Date */}
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Joining / Effective Date
+                          </label>
+                          <input
+                            type="date"
+                            value={newStaffForm.join_date}
+                            onChange={(e) => setNewStaffForm(prev => ({ ...prev, join_date: e.target.value }))}
+                            className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                          />
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Card 2: Primary Station & Shift Assignment */}
-                  <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
-                    <div className="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
-                      <Flame className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
-                        2. Station Assignment & Shift Schedule
-                      </h4>
-                    </div>
+                    {/* Card 2: Primary Station & Shift Assignment */}
+                    <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
+                      <div className="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+                        <Flame className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
+                          2. Station Assignment & Shift Schedule
+                        </h4>
+                      </div>
 
-                    {/* Primary Station Tiles */}
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
-                        Primary Base Station
-                      </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                        {[
-                          { key: 'Hot Kitchen', label: 'Hot Kitchen', sub: 'Saute & Wok', icon: Flame, color: 'text-amber-500' },
-                          { key: 'Grill', label: 'Grill Station', sub: 'Sear & Steaks', icon: Award, color: 'text-rose-500' },
-                          { key: 'Cold Salad', label: 'Cold Salad', sub: 'Pantry & Prep', icon: Coffee, color: 'text-emerald-500' },
-                          { key: 'Pizza', label: 'Pizza Station', sub: 'Deck Oven', icon: Pizza, color: 'text-purple-500' },
-                          { key: 'Fryer', label: 'Fryer Station', sub: 'Crispy Line', icon: Zap, color: 'text-yellow-500' }
-                        ].map((st) => {
-                          const isSelected = newStaffForm.base_station.toLowerCase().includes(st.key.toLowerCase());
-                          const StIcon = st.icon;
-                          return (
-                            <button
-                              key={st.key}
-                              type="button"
-                              onClick={() => setNewStaffForm(prev => ({ ...prev, base_station: st.key }))}
-                              className={`p-3 rounded-2xl border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
-                                isSelected
+                      {/* Primary Station Tiles */}
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
+                          Primary Base Station
+                        </label>
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                          {[
+                            { key: 'Seafood', label: 'Seafood', sub: 'Searing & Wok', icon: Flame, color: 'text-sky-500' },
+                            { key: 'Dessert', label: 'Dessert', sub: 'Pastry & Waffles', icon: Sparkles, color: 'text-pink-500' },
+                            { key: 'Cold Salad', label: 'Cold Salad', sub: 'Pantry & Prep', icon: Utensils, color: 'text-emerald-500' },
+                            { key: 'Pizza', label: 'Pizza', sub: 'Deck Oven', icon: Pizza, color: 'text-orange-500' },
+                            { key: 'Beverages', label: 'Beverages', sub: 'Bar & Drinks', icon: Coffee, color: 'text-violet-500' }
+                          ].map((st) => {
+                            const isSelected = newStaffForm.base_station.toLowerCase().includes(st.key.toLowerCase());
+                            const StIcon = st.icon;
+                            return (
+                              <button
+                                key={st.key}
+                                type="button"
+                                onClick={() => setNewStaffForm(prev => ({
+                                  ...prev,
+                                  base_station: st.key,
+                                  ...getSmartStarPreset(prev.role, st.key)
+                                }))}
+                                className={`p-3 rounded-2xl border text-center transition-all flex flex-col items-center gap-1.5 cursor-pointer ${isSelected
                                   ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 dark:border-emerald-500 shadow-xs ring-2 ring-emerald-500/20'
                                   : 'bg-slate-50/60 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                              }`}
+                                  }`}
+                              >
+                                <StIcon className={`h-4 w-4 ${isSelected ? 'text-emerald-600 dark:text-emerald-400' : st.color}`} />
+                                <div className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">
+                                  {st.label}
+                                </div>
+                                <span className="text-[9px] text-slate-400">{st.sub}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Shift Hours */}
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Work Shift Schedule
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {[
+                            { shift: "07:00 AM - 04:00 PM", title: "Morning Shift", sub: "07:00 – 16:00 · Breakfast & Prep", Icon: Sunrise },
+                            { shift: "11:00 AM - 08:00 PM", title: "Afternoon Shift", sub: "11:00 – 20:00 · Lunch & Peak", Icon: Sun },
+                            { shift: "03:00 PM - 11:00 PM", title: "Night Shift", sub: "15:00 – 23:00 · Dinner & Closing", Icon: Moon }
+                          ].map((s) => {
+                            const ShiftIcon = s.Icon;
+                            const isSelected = newStaffForm.shift === s.shift;
+                            return (
+                              <button
+                                key={s.shift}
+                                type="button"
+                                onClick={() => setNewStaffForm(prev => ({ ...prev, shift: s.shift }))}
+                                className={`p-3 rounded-xl text-left transition-all border cursor-pointer flex flex-col gap-1 ${isSelected
+                                  ? 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white text-white dark:text-slate-900 shadow-xs'
+                                  : 'bg-slate-50/70 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+                                  }`}
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-xs font-bold flex items-center gap-1.5">
+                                    <ShiftIcon className={`h-3.5 w-3.5 ${isSelected ? 'text-emerald-400 dark:text-emerald-600' : 'text-slate-400'}`} />
+                                    <span>{s.title}</span>
+                                  </span>
+                                  {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400 dark:text-emerald-600" />}
+                                </div>
+                                <span className={`text-[10px] ${isSelected ? 'text-slate-300 dark:text-slate-500' : 'text-slate-500 dark:text-slate-400'}`}>
+                                  {s.sub}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Card 3: Station Competency Star Ratings (1-5★) */}
+                    <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                        <div className="flex items-center gap-2.5">
+                          <Star className="h-4 w-4 text-amber-500 fill-amber-500" />
+                          <div>
+                            <h4 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
+                              3. Station Competency Star Ratings (1 – 5 Stars ★)
+                            </h4>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Click stars to evaluate chef's skill proficiency across all 5 kitchen stations
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[10px] text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-full font-bold">
+                          1=Novice • 3=Competent • 5=Master
+                        </span>
+                      </div>
+
+                      <div className="space-y-3.5">
+                        {[
+                          { key: 'hot_kitchen', label: 'Seafood', icon: Flame, color: 'text-sky-500', desc: 'Seafood grading, high-heat searing and wok pacing' },
+                          { key: 'grill_station', label: 'Dessert', icon: Sparkles, color: 'text-pink-500', desc: 'Artisan pastry, waffles, plating and bake timing' },
+                          { key: 'cold_salad', label: 'Cold Salad', icon: Utensils, color: 'text-emerald-500', desc: 'Salad prep, fresh bowls and dressing emulsions' },
+                          { key: 'pizza_station', label: 'Pizza', icon: Pizza, color: 'text-orange-500', desc: 'Deck oven proofing, dough stretching and woodfire bake' },
+                          { key: 'fryer_station', label: 'Beverages', icon: Coffee, color: 'text-violet-500', desc: 'Barista craft, fresh juices, smoothies and bar pacing' }
+                        ].map((station) => {
+                          const score = Number(newStaffForm[station.key]) || 3;
+                          const ratingLabels = ["", "1★ Novice", "2★ Developing", "3★ Competent", "4★ Advanced Lead", "5★ Master Specialist"];
+                          const badgeColors = [
+                            "",
+                            "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300",
+                            "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+                            "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
+                            "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300",
+                            "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                          ];
+
+                          return (
+                            <div
+                              key={station.key}
+                              className="p-3.5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/50 border border-slate-200/80 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                             >
-                              <StIcon className={`h-4 w-4 ${isSelected ? 'text-emerald-600 dark:text-emerald-400' : st.color}`} />
-                              <div className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">
-                                {st.label}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <station.icon className={`h-4 w-4 ${station.color}`} />
+                                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                    {station.label}
+                                  </span>
+                                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${badgeColors[score]}`}>
+                                    {ratingLabels[score]}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                  {station.desc}
+                                </p>
                               </div>
-                              <span className="text-[9px] text-slate-400">{st.sub}</span>
-                            </button>
+
+                              {/* Clickable 5 Stars */}
+                              <div className="flex items-center gap-1.5 shrink-0 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                                {[1, 2, 3, 4, 5].map((starNum) => (
+                                  <button
+                                    key={starNum}
+                                    type="button"
+                                    onClick={() => handleStaffRatingChange(station.key, starNum)}
+                                    className="p-1 hover:scale-125 transition-transform cursor-pointer"
+                                    title={`Rate ${starNum} Stars for ${station.label}`}
+                                  >
+                                    <Star
+                                      className={`h-4 w-4 transition-colors ${starNum <= score
+                                        ? 'text-amber-400 fill-amber-400 drop-shadow-xs'
+                                        : 'text-slate-200 dark:text-slate-700 hover:text-amber-200'
+                                        }`}
+                                    />
+                                  </button>
+                                ))}
+                                <span className="text-xs font-black text-slate-700 dark:text-slate-300 ml-1">
+                                  {score} / 5
+                                </span>
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
                     </div>
 
-                    {/* Shift Hours */}
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                        Work Shift Schedule
-                      </label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {[
-                          { shift: "07:00 AM - 04:00 PM", label: "Morning Prep Shift (07:00 – 16:00)" },
-                          { shift: "10:00 AM - 07:00 PM", label: "Mid-Day Peak Shift (10:00 – 19:00)" },
-                          { shift: "11:00 AM - 09:30 PM", label: "Lunch & Dinner Split (11:00 – 21:30)" },
-                          { shift: "01:00 PM - 10:00 PM", label: "Afternoon & Dinner (13:00 – 22:00)" },
-                          { shift: "03:00 PM - 11:00 PM", label: "Late Night Closing (15:00 – 23:00)" }
-                        ].map((s) => (
-                          <button
-                            key={s.shift}
-                            type="button"
-                            onClick={() => setNewStaffForm(prev => ({ ...prev, shift: s.shift }))}
-                            className={`px-3 py-2 rounded-xl text-left text-xs transition-all flex items-center justify-between border cursor-pointer ${
-                              newStaffForm.shift === s.shift
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-900 dark:text-emerald-200 font-bold ring-1 ring-emerald-500'
-                                : 'bg-slate-50/60 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-medium hover:border-slate-300'
-                            }`}
-                          >
-                            <span>{s.label}</span>
-                            {newStaffForm.shift === s.shift && <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                    {/* Submit Actions Bar (Card 4 auto-calculated via Live T-Shaped Preview on the right) */}
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                      <button
+                        type="button"
+                        onClick={handleResetStaffForm}
+                        className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5 cursor-pointer w-full sm:w-auto justify-center"
+                      >
+                        <RefreshCw className="h-4 w-4" />
+                        <span>Reset Form</span>
+                      </button>
 
-                  {/* Card 3: Station Competency Star Ratings (1-5★) */}
-                  <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
-                      <div className="flex items-center gap-2.5">
-                        <Star className="h-4 w-4 text-amber-500 fill-amber-500" />
-                        <div>
-                          <h4 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
-                            3. Station Competency Star Ratings (1 – 5 Stars ★)
-                          </h4>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Click stars to evaluate chef's skill proficiency across all 5 kitchen stations
-                          </p>
+                      <button
+                        type="submit"
+                        disabled={isSubmittingStaff}
+                        className="px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-bold text-xs shadow-lg shadow-emerald-700/25 transition-all flex items-center gap-2 cursor-pointer w-full sm:w-auto justify-center"
+                      >
+                        {isSubmittingStaff ? (
+                          <>
+                            <RefreshCw className="h-4 w-4 animate-spin" />
+                            <span>Registering Staff Member...</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus className="h-4 w-4" />
+                            <span>Register & Onboard Staff Member</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* RIGHT: Live Profile Preview (5 Columns) */}
+                  <div className="xl:col-span-5 space-y-4">
+                    <div className="sticky top-20 space-y-4">
+
+                      {/* Preview Card Header */}
+                      <div className="glass-panel p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
+                        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                          <div className="flex items-center gap-2">
+                            <BadgeCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                              Real-Time Profile Preview
+                            </h4>
+                          </div>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping"></span> Live Card
+                          </span>
                         </div>
-                      </div>
-                      <span className="text-[10px] text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-full font-bold">
-                        1=Novice • 3=Competent • 5=Master
-                      </span>
-                    </div>
 
-                    <div className="space-y-3.5">
-                      {[
-                        { key: 'hot_kitchen', label: 'Hot Kitchen / Saute', icon: Flame, color: 'text-amber-500', desc: 'Saute, curries, fast wok stir-fry and high-heat pacing' },
-                        { key: 'grill_station', label: 'Grill Station', icon: Award, color: 'text-rose-500', desc: 'Steak doneness, seafood charbroil and HACCP core temps' },
-                        { key: 'cold_salad', label: 'Cold Salad & Garde Manger', icon: Coffee, color: 'text-emerald-500', desc: 'Salad prep, fresh bowls, pantry dressing emulsions' },
-                        { key: 'pizza_station', label: 'Pizza Station', icon: Pizza, color: 'text-purple-500', desc: 'Deck oven proofing, dough stretching and woodfire bake' },
-                        { key: 'fryer_station', label: 'Fryer Station', icon: Zap, color: 'text-yellow-500', desc: 'Deep fryer oil temperature recovery and appetizer batches' }
-                      ].map((station) => {
-                        const score = Number(newStaffForm[station.key]) || 3;
-                        const ratingLabels = ["", "1★ Novice", "2★ Developing", "3★ Competent", "4★ Advanced Lead", "5★ Master Specialist"];
-                        const badgeColors = [
-                          "",
-                          "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300",
-                          "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-                          "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
-                          "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300",
-                          "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                        ];
-
-                        return (
-                          <div
-                            key={station.key}
-                            className="p-3.5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/50 border border-slate-200/80 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <station.icon className={`h-4 w-4 ${station.color}`} />
-                                <span className="text-xs font-bold text-slate-900 dark:text-white">
-                                  {station.label}
-                                </span>
-                                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${badgeColors[score]}`}>
-                                  {ratingLabels[score]}
-                                </span>
+                        {/* Enterprise Live Profile Preview (Auto-Classified via T-Shaped Model) */}
+                        <div className="p-5 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                          {/* Top: Initials, Name & ID */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="h-10 w-10 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center font-bold text-sm shrink-0 tracking-tight">
+                                {(newStaffForm.name || "Chef").replace(/^(Chef|Trainee)\s+/i, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join("") || "CF"}
                               </div>
-                              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                                {station.desc}
-                              </p>
-                            </div>
-
-                            {/* Clickable 5 Stars */}
-                            <div className="flex items-center gap-1.5 shrink-0 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800">
-                              {[1, 2, 3, 4, 5].map((starNum) => (
-                                <button
-                                  key={starNum}
-                                  type="button"
-                                  onClick={() => handleStaffRatingChange(station.key, starNum)}
-                                  className="p-1 hover:scale-125 transition-transform cursor-pointer"
-                                  title={`Rate ${starNum} Stars for ${station.label}`}
-                                >
-                                  <Star
-                                    className={`h-4 w-4 transition-colors ${
-                                      starNum <= score
-                                        ? 'text-amber-400 fill-amber-400 drop-shadow-xs'
-                                        : 'text-slate-200 dark:text-slate-700 hover:text-amber-200'
-                                    }`}
-                                  />
-                                </button>
-                              ))}
-                              <span className="text-xs font-black text-slate-700 dark:text-slate-300 ml-1">
-                                {score} / 5
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Card 4: AI Skill-Gap & Succession Planning */}
-                  <div className="glass-panel p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
-                    <div className="flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
-                      <Target className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
-                        4. Performance Benchmarks & Succession Planning
-                      </h4>
-                    </div>
-
-                    <div className="space-y-4">
-                      {/* Efficiency Rating Slider */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                            Baseline Efficiency Benchmark
-                          </label>
-                          <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-800">
-                            {newStaffForm.efficiency_rating}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min="50"
-                          max="98"
-                          value={newStaffForm.efficiency_rating}
-                          onChange={(e) => setNewStaffForm(prev => ({ ...prev, efficiency_rating: Number(e.target.value) }))}
-                          className="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-600"
-                        />
-                        <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                          <span>50% (Trainee Entry)</span>
-                          <span>75% (Standard Line)</span>
-                          <span>98% (Master Specialist)</span>
-                        </div>
-                      </div>
-
-                      {/* Identified Skill-Gap */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Identified Skill-Gap (Auto-Derived from Lowest Bay)
-                        </label>
-                        <input
-                          type="text"
-                          value={newStaffForm.skill_gap}
-                          onChange={(e) => setNewStaffForm(prev => ({ ...prev, skill_gap: e.target.value }))}
-                          placeholder="e.g. Cold Salad Presentation & Fast Dressing Emulsions"
-                          className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                        />
-                      </div>
-
-                      {/* Training Recommendation */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Personalized Training Recommendation
-                        </label>
-                        <input
-                          type="text"
-                          value={newStaffForm.training_recommendation}
-                          onChange={(e) => setNewStaffForm(prev => ({ ...prev, training_recommendation: e.target.value }))}
-                          placeholder="e.g. Enrolled in High-Volume Stir-Fry Optimization Module"
-                          className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                        />
-                      </div>
-
-                      {/* Career Progression */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Career Progression Pathway
-                        </label>
-                        <input
-                          type="text"
-                          value={newStaffForm.career_progression}
-                          onChange={(e) => setNewStaffForm(prev => ({ ...prev, career_progression: e.target.value }))}
-                          placeholder="e.g. Target: Line Specialist Track (72% Milestones Complete)"
-                          className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Submit Actions Bar */}
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                    <button
-                      type="button"
-                      onClick={handleResetStaffForm}
-                      className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5 cursor-pointer w-full sm:w-auto justify-center"
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                      <span>Reset Form</span>
-                    </button>
-
-                    <button
-                      type="submit"
-                      disabled={isSubmittingStaff}
-                      className="px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-bold text-xs shadow-lg shadow-emerald-700/25 transition-all flex items-center gap-2 cursor-pointer w-full sm:w-auto justify-center"
-                    >
-                      {isSubmittingStaff ? (
-                        <>
-                          <RefreshCw className="h-4 w-4 animate-spin" />
-                          <span>Registering Staff Member...</span>
-                        </>
-                      ) : (
-                        <>
-                          <UserPlus className="h-4 w-4" />
-                          <span>Register & Onboard Staff Member</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-
-                {/* RIGHT: Live Profile Preview (5 Columns) */}
-                <div className="xl:col-span-5 space-y-4">
-                  <div className="sticky top-20 space-y-4">
-                    
-                    {/* Preview Card Header */}
-                    <div className="glass-panel p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 shadow-xs space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-                        <div className="flex items-center gap-2">
-                          <BadgeCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                          <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
-                            Real-Time Profile Preview
-                          </h4>
-                        </div>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping"></span> Live Card
-                        </span>
-                      </div>
-
-                      {/* Mirror of the Staff Directory Card */}
-                      <div className="p-5 rounded-2xl bg-white dark:bg-slate-950 border-2 border-emerald-500/40 shadow-md space-y-4">
-                        {/* Top: Name & Badges */}
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white flex items-center justify-center font-black text-base shadow-sm shrink-0">
-                              {(newStaffForm.name || "Chef").split(" ").map(w => w[0]).slice(0, 2).join("")}
-                            </div>
-                            <div>
-                              <h4 className="text-sm font-black text-slate-900 dark:text-white leading-tight">
-                                {newStaffForm.name || "Chef Full Name"}
-                              </h4>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                                <span className="font-bold text-slate-700 dark:text-slate-300">{newStaffForm.role}</span>
-                                <span>•</span>
-                                <span>{newStaffForm.base_station}</span>
-                              </div>
-                            </div>
-                          </div>
-                          
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-black bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800 shrink-0">
-                            {newStaffForm.emp_id || `EMP${(data?.staff?.length || 30) + 1}`}
-                          </span>
-                        </div>
-
-                        {/* Shift and Assigned Station */}
-                        <div className="flex items-center justify-between text-[11px] p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 font-semibold">
-                          <span className="text-slate-500 dark:text-slate-400">Assigned Shift:</span>
-                          <span className="text-slate-800 dark:text-slate-200 font-bold">{newStaffForm.shift}</span>
-                        </div>
-
-                        {/* Efficiency & Speed Benchmark */}
-                        <div className="grid grid-cols-2 gap-3 pt-1">
-                          <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/80">
-                            <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">
-                              Efficiency Rating
-                            </span>
-                            <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
-                              {newStaffForm.efficiency_rating}%
-                            </div>
-                            <span className="text-[9px] text-emerald-700 dark:text-emerald-300 font-medium">
-                              Optimal Line Performance
-                            </span>
-                          </div>
-
-                          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                            <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">
-                              Speed Score
-                            </span>
-                            <div className="text-lg font-black text-slate-900 dark:text-white mt-0.5">
-                              {((Number(newStaffForm.hot_kitchen || 3) + Number(newStaffForm.grill_station || 3) + Number(newStaffForm.cold_salad || 3) + Number(newStaffForm.pizza_station || 3) + Number(newStaffForm.fryer_station || 3)) / 5.0 * 0.85 + 0.65).toFixed(1)} / 5.0
-                            </div>
-                            <span className="text-[9px] text-slate-400 font-medium">
-                              5-Bay Mean Index
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Station Competencies (5 Bars) */}
-                        <div className="space-y-2 pt-1">
-                          <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">
-                            Evaluated Station Competencies
-                          </span>
-                          <div className="space-y-1.5">
-                            {[
-                              { label: 'Hot Kitchen', val: newStaffForm.hot_kitchen, color: 'bg-amber-500' },
-                              { label: 'Grill Station', val: newStaffForm.grill_station, color: 'bg-rose-500' },
-                              { label: 'Cold Salad', val: newStaffForm.cold_salad, color: 'bg-emerald-500' },
-                              { label: 'Pizza Station', val: newStaffForm.pizza_station, color: 'bg-purple-500' },
-                              { label: 'Fryer Station', val: newStaffForm.fryer_station, color: 'bg-yellow-500' }
-                            ].map(s => (
-                              <div key={s.label} className="flex items-center justify-between text-[10px] font-bold">
-                                <span className="text-slate-600 dark:text-slate-400">{s.label}</span>
-                                <div className="flex items-center gap-2">
-                                  <div className="w-24 h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full ${s.color} rounded-full`}
-                                      style={{ width: `${(Number(s.val || 3) / 5) * 100}%` }}
-                                    ></div>
-                                  </div>
-                                  <span className="w-6 text-right font-mono text-slate-900 dark:text-white">
-                                    {s.val}★
-                                  </span>
+                              <div className="min-w-0">
+                                <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">
+                                  {newStaffForm.name || "Chef Full Name"}
+                                </h4>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                  <span className="font-medium text-slate-700 dark:text-slate-300">{newStaffForm.role}</span>
+                                  <span>&middot;</span>
+                                  <span>{newStaffForm.base_station}</span>
                                 </div>
                               </div>
-                            ))}
+                            </div>
+
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
+                              {newStaffForm.emp_id || `EMP${(data?.staff?.length || 30) + 1}`}
+                            </span>
+                          </div>
+
+                          {/* Live T-Shaped Tier & Surge Eligibility Strip */}
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                              <span className="text-[10px] font-semibold text-slate-400 block">Workforce Tier</span>
+                              <div className="mt-1 flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                                <span className={`w-2 h-2 rounded-full ${liveNewStaffTShaped.tierDot}`} />
+                                <span className="truncate">{liveNewStaffTShaped.tierLabel}</span>
+                              </div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                              <span className="text-[10px] font-semibold text-slate-400 block">Surge Reallocation</span>
+                              <div className="mt-1 text-xs font-bold text-slate-900 dark:text-white truncate">
+                                {liveNewStaffTShaped.surgeRule}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Primary Station, Shift, Mentor & Backup Station */}
+                          <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5 text-[11px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-500 dark:text-slate-400">Primary Station</span>
+                              <span className="font-bold text-slate-900 dark:text-white">{newStaffForm.base_station}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-500 dark:text-slate-400">Assigned Shift</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">{newStaffForm.shift}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-500 dark:text-slate-400">Assigned Mentor</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">{liveNewStaffTShaped.mentor}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-500 dark:text-slate-400">Secondary Backup (Surge)</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">{liveNewStaffTShaped.backupStation}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-800">
+                              <span className="text-slate-500 dark:text-slate-400">Efficiency (Cold-Start)</span>
+                              <span className="font-semibold text-emerald-700 dark:text-emerald-400">Collecting (0/5 KDS tickets)</span>
+                            </div>
+                          </div>
+
+                          {/* 5-Station Segmented Competency Bars */}
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                              <span className="uppercase tracking-wider">Station Competencies</span>
+                              <span className="font-mono text-slate-700 dark:text-slate-300">Speed {liveNewStaffTShaped.speedScore} / 5.0</span>
+                            </div>
+                            <div className="space-y-1.5">
+                              {[
+                                { label: 'Seafood', val: Number(newStaffForm.hot_kitchen || 3) },
+                                { label: 'Dessert', val: Number(newStaffForm.grill_station || 3) },
+                                { label: 'Cold Salad', val: Number(newStaffForm.cold_salad || 3) },
+                                { label: 'Pizza', val: Number(newStaffForm.pizza_station || 3) },
+                                { label: 'Beverages', val: Number(newStaffForm.fryer_station || 3) }
+                              ].map(s => (
+                                <div key={s.label} className="flex items-center justify-between text-[11px]">
+                                  <span className={`font-medium ${s.label === newStaffForm.base_station ? 'text-slate-900 dark:text-white font-bold' : 'text-slate-500 dark:text-slate-400'}`}>
+                                    {s.label}{s.label === newStaffForm.base_station ? ' (Home)' : ''}
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-0.5">
+                                      {[1, 2, 3, 4, 5].map(seg => (
+                                        <span
+                                          key={seg}
+                                          className={`h-1.5 w-3.5 rounded-xs ${
+                                            seg <= s.val
+                                              ? (s.label === newStaffForm.base_station ? 'bg-slate-900 dark:bg-white' : 'bg-emerald-500')
+                                              : 'bg-slate-200 dark:bg-slate-800'
+                                          }`}
+                                        />
+                                      ))}
+                                    </div>
+                                    <span className="w-6 text-right font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                      {s.val}/5
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Auto-Derived Focus & Training Pathway */}
+                          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                            <div>
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                                {liveNewStaffTShaped.focusLabel}
+                              </span>
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug mt-0.5">
+                                {liveNewStaffTShaped.focusText}
+                              </p>
+                            </div>
+                            <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                                {liveNewStaffTShaped.trainingLabel}
+                              </span>
+                              <p className="text-[11px] font-medium text-slate-700 dark:text-slate-300 leading-snug mt-0.5">
+                                {liveNewStaffTShaped.trainingText}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Auto Career Progression */}
+                          <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{liveNewStaffTShaped.careerText}</span>
                           </div>
                         </div>
-
-                        {/* Identified Skill Gap & Training Alert */}
-                        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 space-y-1">
-                          <span className="text-[10px] font-black uppercase text-amber-800 dark:text-amber-400 flex items-center gap-1">
-                            <AlertTriangle className="h-3.5 w-3.5" /> Identified Skill Gap:
-                          </span>
-                          <p className="text-xs text-slate-900 dark:text-white font-bold leading-tight">
-                            {newStaffForm.skill_gap || "General Line Speed & Temperature Recovery"}
-                          </p>
-                        </div>
-
-                        {/* Training Recommendation */}
-                        <div className="text-[11px] text-slate-600 dark:text-slate-400 space-y-1">
-                          <span className="font-extrabold text-slate-900 dark:text-white block">
-                            Recommended Training:
-                          </span>
-                          <p className="italic leading-tight">
-                            "{newStaffForm.training_recommendation || "Cross-station training module"}"
-                          </p>
-                        </div>
-
-                        {/* Career Progression */}
-                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          <span className="truncate">{newStaffForm.career_progression}</span>
-                        </div>
                       </div>
-                    </div>
-
-                    {/* Admin Onboarding Checklist Info */}
-                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                      <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                        Admin Auto-Provisioning Checklist:
-                      </div>
-                      <ul className="space-y-1.5 text-slate-500 dark:text-slate-400 text-[11px]">
-                        <li className="flex items-center gap-1.5">
-                          <Check className="h-3 w-3 text-emerald-500" /> Automatically records into workforce CSV database.
-                        </li>
-                        <li className="flex items-center gap-1.5">
-                          <Check className="h-3 w-3 text-emerald-500" /> Enters Roster Matrix & Station Skill Balance.
-                        </li>
-                        <li className="flex items-center gap-1.5">
-                          <Check className="h-3 w-3 text-emerald-500" /> Logs mandatory cross-training if any station is ≤ 2★.
-                        </li>
-                        <li className="flex items-center gap-1.5">
-                          <Check className="h-3 w-3 text-emerald-500" /> Enables dynamic AI surge reallocation recommendations.
-                        </li>
-                      </ul>
-                    </div>
 
                   </div>
                 </div>
@@ -7692,7 +10015,87 @@ export default function KitchenStaffDashboard({
               )}
             </div>
           )}
+            </>
+          )}
 
+        </div>
+      )}
+
+      {/* Admin One-Time Issued Staff Login Credentials Modal */}
+      {isAdmin && newlyProvisionedCreds && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shrink-0">
+                  <Key className="h-4 w-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {newlyProvisionedCreds.mode === 'onboarded' ? 'New Staff Login Provisioned' : 'One-Time Login Credentials Issued'}
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {newlyProvisionedCreds.name} &middot; <span className="font-mono">{newlyProvisionedCreds.emp_id}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewlyProvisionedCreds(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Work Email</span>
+                  <span className="block text-xs font-mono font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                    {newlyProvisionedCreds.email}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyCredential('email', newlyProvisionedCreds.email)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  {copiedCredField === 'email' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">One-Time Temporary Password</span>
+                  <span className="block text-sm font-mono font-bold text-slate-900 dark:text-white tracking-wide mt-0.5">
+                    {newlyProvisionedCreds.temp_password}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyCredential('password', newlyProvisionedCreds.temp_password)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 cursor-pointer shrink-0"
+                >
+                  {copiedCredField === 'password' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                This temporary password is shown <strong className="text-slate-700 dark:text-slate-200">once only</strong> and stored as a salted PBKDF2-SHA256 hash. Hand it securely to the employee — they will be prompted to set their own private password after sign-in.
+              </p>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setNewlyProvisionedCreds(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -8513,10 +10916,8 @@ export default function KitchenStaffDashboard({
                     className="w-full px-3.5 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-hidden cursor-pointer"
                   >
                     <option value="07:00 AM - 04:00 PM">Morning Shift (07:00 AM - 04:00 PM)</option>
-                    <option value="01:00 PM - 10:00 PM">Afternoon Shift (01:00 PM - 10:00 PM)</option>
-                    <option value="03:00 PM - 11:00 PM">Night Rush Shift (03:00 PM - 11:00 PM)</option>
-                    <option value="10:00 AM - 08:30 PM">All-Day Executive (10:00 AM - 08:30 PM)</option>
-                    <option value="11:00 AM - 09:30 PM">Mid-Day Flex (11:00 AM - 09:30 PM)</option>
+                    <option value="11:00 AM - 08:00 PM">Afternoon Shift (11:00 AM - 08:00 PM)</option>
+                    <option value="03:00 PM - 11:00 PM">Night Shift (03:00 PM - 11:00 PM)</option>
                   </select>
                 </div>
               </div>

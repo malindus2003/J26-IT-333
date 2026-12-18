@@ -1,0 +1,17 @@
+{
+  "model_name": "Cosine Similarity Bottleneck-Aware Upskilling Recommender",
+  "algorithm": "Content-Based Filtering (Cosine Similarity + Bottleneck Urgency Weighting)",
+  "staff_profiles_indexed": 30,
+  "courses_indexed": 5,
+  "chefs_with_identifiable_gaps": 28,
+  "recommendation_coverage_pct": 93.3,
+  "avg_top1_impact_score": 52.2,
+  "station_bottleneck_weights": {
+    "Seafood": 0.129,
+    "Dessert": 0.1935,
+    "Cold Salad": 0.2258,
+    "Pizza": 0.2258,
+    "Beverages": 0.2258
+  },
+  "trained_at": "2026-12-18 13:04:40"
+}

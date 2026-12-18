@@ -49,3 +49,47 @@ Timestamp,Event_Phase,Station,Queue_Length,Action_Taken,Chef_Involved,Previous_S
 2026-10-21 08:33:04 PM,Chef Dinesh,Pizza,Seafood,Direct surge reallocation to Seafood,SUCCESS
 2026-10-21 11:33:02 PM,Chef Samantha (Lead Grill Master),Off-Duty (Morning Shift),Seafood,Night workload surge on-call relief for Seafood (5★ skill),SUCCESS
 2026-10-21 11:33:06 PM,Chef Dinesh,Pizza,Seafood,Surge response reallocation to Seafood,SUCCESS
+2026-12-16 12:33:58 PM,S. Fernando,Cold Salad,Beverages,⚡ ACTIVE TICKET FLOW: Station (Beverages) has 2 active orders queued (2 orders shift load).,SUCCESS
+2026-12-16 12:34:00 PM,S. Fernando,Pantry Line,Cold Salad,⚡ ACTIVE TICKET FLOW: Station (Cold Salad) has 1 active orders queued (1 orders shift load).,SUCCESS
+2026-12-16 12:34:05 PM,S. Fernando,Cold Salad,Seafood,⚡ ACTIVE TICKET FLOW: Station (Seafood) has 2 active orders queued (2 orders shift load).,SUCCESS
+2026-12-16 12:38:46 PM,S. Fernando,Cold Salad,Seafood,⚡ ACTIVE TICKET FLOW: Station (Seafood) has 2 active orders queued (2 orders shift load).,SUCCESS
+2026-12-17 01:41:20 PM,Chef Priyantha,Cold Salad,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 01:41:52 PM,Chef Anura,Cold Salad,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:41:52 PM,Chef Ruwan,Seafood,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:41:52 PM,Chef Sandun,Cold Salad,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:42:30 PM,Chef Ravindu,Seafood,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:42:30 PM,Chef Amara,Pizza,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:42:30 PM,Trainee Janith,Cold Salad,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:42:35 PM,Chef Nuwan,Pizza,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 01:42:39 PM,Chef Danushka,Cold Salad,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 01:43:01 PM,Chef Kamal,Seafood,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 01:43:26 PM,Chef Dinesh,Pizza,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 01:43:33 PM,Chef Nimal,Seafood,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 01:47:37 PM,Chef Priyantha,Cold Salad,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 01:50:29 PM,Chef Anura,Cold Salad,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:50:29 PM,Chef Ruwan,Seafood,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:50:29 PM,Chef Sandun,Cold Salad,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 01:55:04 PM,Chef Ravindu,Seafood,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 03:24:41 PM,Chef Amara,Pizza,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 03:24:41 PM,Trainee Janith,Cold Salad,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 03:24:41 PM,Chef Danushka,Cold Salad,Beverages,Multi-staff surge deployment to Beverages,SUCCESS
+2026-12-17 03:24:48 PM,Chef Kamal,Seafood,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 03:24:58 PM,Chef Nimal,Seafood,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 03:25:05 PM,Chef Nuwan,Pizza,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 03:25:10 PM,Chef Dinesh,Pizza,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 04:08:14 PM,Chef Anura,Cold Salad,Beverages,Surge emergency multi-reallocation to Beverages,SUCCESS
+2026-12-17 04:08:14 PM,Chef Sandun,Cold Salad,Beverages,Surge emergency multi-reallocation to Beverages,SUCCESS
+2026-12-17 04:08:14 PM,Trainee Janith,Cold Salad,Beverages,Surge emergency multi-reallocation to Beverages,SUCCESS
+2026-12-17 04:08:26 PM,Chef Priyantha,Cold Salad,Pizza,Direct surge reallocation to Pizza,SUCCESS
+2026-12-17 04:08:36 PM,Chef Dinesh,Pizza,Seafood,Direct surge reallocation to Seafood,SUCCESS
+2026-12-17 04:08:48 PM,Chef Danushka,Cold Salad,Pizza,Direct surge reallocation to Pizza,SUCCESS
+2026-12-17 04:08:56 PM,Chef Nuwan,Pizza,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 04:09:03 PM,Chef Amara,Pizza,Beverages,Direct surge reallocation to Beverages,SUCCESS
+2026-12-17 04:26:49 PM,Chef Samantha,Seafood,Seafood,Multi-staff surge deployment to Seafood,SUCCESS
+2026-12-17 04:26:49 PM,Chef Dilshan,Seafood,Seafood,Multi-staff surge deployment to Seafood,SUCCESS
+2026-12-17 04:26:49 PM,Chef Kasun,Seafood,Seafood,Multi-staff surge deployment to Seafood,SUCCESS
+2026-12-17 04:28:39 PM,Chef Samantha,Reallocated,Grill Station,Reverting staff assignment back to home station,SUCCESS
+2026-12-18 01:01:59 PM,Chef Samantha (Pastry & Dessert Lead),Off-Duty (Morning Shift),Seafood,Night workload surge on-call relief for Seafood (5★ skill),SUCCESS
+2026-12-18 01:01:59 PM,Chef Samantha (Pastry & Dessert Lead),Off-Duty (Morning Shift),Seafood,Night workload surge on-call relief for Seafood (5★ skill),SUCCESS
+2026-12-18 01:01:59 PM,Chef Samantha (Pastry & Dessert Lead),Off-Duty (Morning Shift),Seafood,Night workload surge on-call relief for Seafood (5★ skill),SUCCESS
+2026-12-18 01:01:59 PM,Chef Anura (Salad Specialist),Off-Duty (Morning Shift),Beverages,Night workload surge on-call relief for Beverages (5★ skill),SUCCESS
