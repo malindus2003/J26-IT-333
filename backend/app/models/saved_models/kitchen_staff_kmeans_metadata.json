@@ -1,0 +1,97 @@
+{
+  "model_name": "K-Means Staff Competency Clustering (k=4)",
+  "algorithm": "sklearn.cluster.KMeans + StandardScaler",
+  "n_clusters": 4,
+  "samples_trained": 30,
+  "features_used": [
+    "hot_kitchen",
+    "grill_station",
+    "cold_salad",
+    "pizza_station",
+    "fryer_station",
+    "avg_skill",
+    "skill_spread",
+    "hist_eff",
+    "historical_tickets"
+  ],
+  "silhouette_score": 0.2895,
+  "davies_bouldin_index": 1.1508,
+  "calinski_harabasz_score": 15.59,
+  "clusters": [
+    {
+      "cid": 2,
+      "rank_score": 154.13500000000002,
+      "avg_eff": 92.6,
+      "avg_skill": 4.1,
+      "avg_spread": 1.0,
+      "count": 4,
+      "members": [
+        "EMP01",
+        "EMP02",
+        "EMP03",
+        "EMP10"
+      ],
+      "label": "Executive & Senior Masters"
+    },
+    {
+      "cid": 0,
+      "rank_score": 130.59227272727273,
+      "avg_eff": 85.0,
+      "avg_skill": 3.04,
+      "avg_spread": 2.18,
+      "count": 11,
+      "members": [
+        "EMP04",
+        "EMP07",
+        "EMP08",
+        "EMP09",
+        "EMP11",
+        "EMP12",
+        "EMP15",
+        "EMP16",
+        "EMP17",
+        "EMP20",
+        "EMP24"
+      ],
+      "label": "High-Skill Specialists & Floaters"
+    },
+    {
+      "cid": 1,
+      "rank_score": 124.349375,
+      "avg_eff": 84.2,
+      "avg_skill": 2.67,
+      "avg_spread": 2.88,
+      "count": 8,
+      "members": [
+        "EMP05",
+        "EMP06",
+        "EMP13",
+        "EMP14",
+        "EMP18",
+        "EMP19",
+        "EMP22",
+        "EMP23"
+      ],
+      "label": "Developing Line Chefs"
+    },
+    {
+      "cid": 3,
+      "rank_score": 99.04714285714286,
+      "avg_eff": 72.5,
+      "avg_skill": 1.77,
+      "avg_spread": 1.71,
+      "count": 7,
+      "members": [
+        "EMP21",
+        "EMP25",
+        "EMP26",
+        "EMP27",
+        "EMP28",
+        "EMP29",
+        "EMP30"
+      ],
+      "label": "Foundation & Apprentice Tier"
+    }
+  ],
+  "trained_at": "2026-12-18 13:04:38"
+}
