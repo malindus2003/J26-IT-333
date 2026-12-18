@@ -614,6 +614,9 @@ class CreateOrderPayload(BaseModel):
 
 class UpdateOrderStatusPayload(BaseModel):
     status: str
+    assigned_staff_id: Optional[str] = None
+    assigned_staff_name: Optional[str] = None
+    mark_rework: bool = False
 
 class CreateMenuItemPayload(BaseModel):
     name: str
@@ -963,10 +966,45 @@ def update_order_status(order_id: str, payload: UpdateOrderStatusPayload):
     order = next((o for o in orders_db if o["id"] == order_id), None)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    
+
+    previous_status = order.get("status")
+    now = datetime.now()
     order["status"] = payload.status
+    if payload.assigned_staff_id:
+        order["assigned_staff_id"] = payload.assigned_staff_id
+    if payload.assigned_staff_name:
+        order["assigned_staff_name"] = payload.assigned_staff_name
+
+    if payload.status == "in_prep":
+        if previous_status != "in_prep" or payload.mark_rework or not order.get("prep_started_at"):
+            order["prep_started_at"] = now.isoformat(timespec="seconds")
+        if payload.mark_rework:
+            try:
+                previous_rework_count = int(order.get("rework_count") or 0)
+            except (TypeError, ValueError):
+                previous_rework_count = 0
+            order["rework_count"] = previous_rework_count + 1
+            order.pop("ready_at", None)
+
+    def finish_prep():
+        if not order.get("ready_at"):
+            order["ready_at"] = now.isoformat(timespec="seconds")
+            started_at = order.get("prep_started_at")
+            if started_at:
+                try:
+                    started = datetime.fromisoformat(started_at)
+                    attempt_mins = max(0.0, (now - started).total_seconds() / 60)
+                    total_prep_mins = float(order.get("total_prep_mins") or 0) + attempt_mins
+                    order["total_prep_mins"] = round(total_prep_mins, 1)
+                    order["actual_prep_mins"] = round(total_prep_mins, 1)
+                except (TypeError, ValueError):
+                    pass
+
+    if payload.status == "ready":
+        finish_prep()
     if payload.status == "completed":
         order["completed_at"] = datetime.now().strftime("%H:%M:%S")
+        finish_prep()
         if order.get("order_type") == "Dine-In":
             order["table_status"] = "dining"
             table = next((t for t in tables_db if t["table_no"].lower() == order.get("table_no", "").lower()), None)

@@ -180,7 +180,7 @@ export default function App() {
     }
     const role = user.role || 'admin';
     setCurrentRole(role);
-    const targetModule = user.defaultModule || (
+    const targetModule = user.defaultModule || user.default_module || (
       role === 'cashier' ? 'pos_menu' :
       role === 'staff' ? 'kds' : 'executive'
     );
@@ -450,6 +450,7 @@ export default function App() {
           <KitchenStaffDashboard
             isDarkMode={isDarkMode}
             currentRole={currentRole}
+            currentUser={currentUser}
             refreshTrigger={refreshTrigger}
             onRefresh={fetchAllData}
             onNavigateModule={setActiveModule}
