@@ -91,14 +91,14 @@ export default function RecyclingCompanyModal({ isOpen, onClose, onRegistered })
       aria-labelledby="recycling-company-title"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
-      <div className="max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-black/40 dark:border-slate-700 dark:bg-slate-900">
+      <div className="max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl shadow-black/40 dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-800 sm:px-6">
           <div className="flex items-start gap-3">
             <span className="rounded-xl bg-emerald-50 p-2 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400">
               <Building2 className="h-5 w-5" />
             </span>
             <div>
-              <h3 id="recycling-company-title" className="text-lg font-bold text-slate-900 dark:text-white">Register Recycling Company</h3>
+              <h3 id="recycling-company-title" className="text-lg font-medium text-slate-900 dark:text-white">Register Recycling Company</h3>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Add a collection partner and select the recyclable waste they accept.</p>
             </div>
           </div>
@@ -145,7 +145,7 @@ export default function RecyclingCompanyModal({ isOpen, onClose, onRegistered })
 
           <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-4 dark:border-slate-800 sm:flex-row sm:justify-end">
             <button type="button" onClick={onClose} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">Cancel</button>
-            <button type="submit" disabled={submitting} className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/20 transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60">
+            <button type="submit" disabled={submitting} className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60">
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {submitting ? 'Registering...' : 'Register Company'}
             </button>

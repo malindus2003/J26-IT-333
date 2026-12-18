@@ -85,3 +85,4 @@ backend/ai/results/**/predictions.json
 backend/ai/results/manual_corrections.json
 backend/ai/results/*.zip
 backend/ai/scripts/roboflow_images_detailed.json
+esp32/**/local_credentials.h

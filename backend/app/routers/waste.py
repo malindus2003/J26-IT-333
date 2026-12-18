@@ -2,7 +2,8 @@ import os
 import smtplib
 import json
 import re
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import getaddresses, parseaddr
 from pathlib import Path
@@ -12,7 +13,7 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 load_dotenv()
@@ -64,7 +65,7 @@ SMART_BIN_COMPARTMENTS: List[Dict[str, Any]] = [
         "waste_type": "Food",
         "fill_level_percent": None,
         "current_weight_kg": None,
-        "cumulative_waste_today_kg": 28.5,
+        "cumulative_waste_today_kg": None,
         "capacity_kg": 25.0,
         "ultrasonic_distance_cm": None,
         "status": "Not connected",
@@ -72,13 +73,6 @@ SMART_BIN_COMPARTMENTS: List[Dict[str, Any]] = [
         "hardware_source": "ESP32 Ultrasonic (HC-SR04)",
         "sensor_status": "unknown",
         "last_sensor_update": None,
-        "frequent_items": [
-            "Leftover Cooked Rice (Audit Log)",
-            "Vegetable Peelings (Audit Log)",
-            "Chicken Bones (Audit Log)",
-            "Plate Scraps (Audit Log)",
-        ],
-        "cost_loss_today": "LKR 7,450.00 (Est.)",
     },
     {
         "id": "plastic",
@@ -86,7 +80,7 @@ SMART_BIN_COMPARTMENTS: List[Dict[str, Any]] = [
         "waste_type": "Plastic",
         "fill_level_percent": 42.0,
         "current_weight_kg": 4.1,
-        "cumulative_waste_today_kg": 4.1,
+        "cumulative_waste_today_kg": None,
         "capacity_kg": 12.0,
         "status": _bin_status(42.0),
         "connection_status": "Demo data - hardware connection not verified",
@@ -99,7 +93,7 @@ SMART_BIN_COMPARTMENTS: List[Dict[str, Any]] = [
         "waste_type": "Paper",
         "fill_level_percent": 35.0,
         "current_weight_kg": 3.8,
-        "cumulative_waste_today_kg": 3.8,
+        "cumulative_waste_today_kg": None,
         "capacity_kg": 15.0,
         "status": _bin_status(35.0),
         "connection_status": "Demo data - hardware connection not verified",
@@ -121,43 +115,130 @@ SMART_BIN_COMPARTMENTS: List[Dict[str, Any]] = [
     },
 ]
 
-WASTE_COMPOSITION = [
-    {"category": "Leftover Rice & Grains", "weight_kg": 7.4, "percentage": 34.5, "cost_rs": 2800, "color": "#f59e0b", "source": "Manual Kitchen Audit Log"},
-    {"category": "Vegetable Cuttings & Trimmings", "weight_kg": 5.2, "percentage": 24.2, "cost_rs": 1850, "color": "#10b981", "source": "Manual Kitchen Audit Log"},
-    {"category": "Meat & Seafood Bones/Trimmings", "weight_kg": 3.8, "percentage": 17.7, "cost_rs": 3200, "color": "#ef4444", "source": "Manual Kitchen Audit Log"},
-    {"category": "Bakery & Bread Waste", "weight_kg": 2.6, "percentage": 12.1, "cost_rs": 950, "color": "#8b5cf6", "source": "Manual Kitchen Audit Log"},
-    {"category": "Spoiled / Overripe Produce", "weight_kg": 2.5, "percentage": 11.5, "cost_rs": 1100, "color": "#ec4899", "source": "Manual Kitchen Audit Log"},
+FoodCategory = Literal[
+    "Fruit", "Vegetables", "Rice & Grains", "Poultry", "Meat", "Seafood",
+    "Egg & Dairy", "Prepared / Mixed Food", "Sauces / Liquids",
+    "Bakery / Dessert", "Other Food",
 ]
 
+# Placeholder unit prices (LKR per kg) for cost-loss estimates.
+# Replace with the restaurant's own purchase prices before reporting results.
+FOOD_COST_LKR_PER_KG: Dict[str, float] = {
+    "Fruit": 440.0,
+    "Vegetables": 355.0,
+    "Rice & Grains": 380.0,
+    "Poultry": 840.0,
+    "Meat": 840.0,
+    "Seafood": 840.0,
+    "Egg & Dairy": 500.0,
+    "Prepared / Mixed Food": 380.0,
+    "Sauces / Liquids": 300.0,
+    "Bakery / Dessert": 365.0,
+    "Other Food": 380.0,
+}
 
-def get_daily_trends(days: int = 7) -> List[Dict[str, Any]]:
-    """Generates calendar-anchored trend records for analytics filters."""
-    from datetime import timedelta
-    today = datetime.now(timezone.utc).date()
-    # Baseline benchmark sequence
-    base_waste = [21.4, 19.8, 24.5, 18.2, 28.5, 23.1, 20.4, 25.0, 19.5, 22.8, 27.2, 21.0, 24.1, 28.5]
-    base_cost = [8200, 7600, 9400, 7100, 10900, 8900, 7800, 9600, 7500, 8800, 10400, 8100, 9300, 10900]
+COMPOSITION_COLORS = ["#f59e0b", "#10b981", "#ef4444", "#8b5cf6", "#ec4899", "#0ea5e9"]
 
-    num_days = max(1, min(days, 30))
+BIN_ID_BY_CATEGORY = {"Food": "food", "Plastic": "plastic", "Paper": "paper", "General Waste": "general"}
+
+WASTE_RECORDS_FILE = Path(
+    os.getenv(
+        "WASTE_RECORDS_FILE",
+        str(Path(__file__).resolve().parents[2] / ".waste_records.json"),
+    )
+)
+WASTE_RECORDS_LOCK = Lock()
+
+
+class WasteRecordCreate(BaseModel):
+    main_category: Literal["Food", "Plastic", "Paper", "General Waste"]
+    weight: float = Field(gt=0, allow_inf_nan=False)
+    weight_unit: Literal["grams", "kilograms"]
+    food_category: Optional[FoodCategory] = None
+    item: str = Field(default="", max_length=80)
+    part: str = Field(default="", max_length=80)
+    waste_stage: str = Field(default="", max_length=80)
+    edibility: str = Field(default="", max_length=80)
+    condition: str = Field(default="", max_length=80)
+    reason: str = Field(default="", max_length=80)
+    quantity: Optional[int] = Field(default=None, ge=1)
+    location: str = Field(default="", max_length=80)
+    notes: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def check_category_and_weight(self):
+        if self.main_category == "Food" and self.food_category is None:
+            raise ValueError("food_category is required for food waste")
+        weight_kg = self.weight / 1000 if self.weight_unit == "grams" else self.weight
+        if weight_kg > 1000:
+            raise ValueError("A single entry cannot exceed 1000 kg")
+        return self
+
+
+def _read_waste_records() -> List[Dict[str, Any]]:
+    try:
+        records = json.loads(WASTE_RECORDS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(records, list):
+            raise ValueError("Waste records file must contain a list")
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        # Fail loudly so a damaged file is never silently overwritten.
+        raise HTTPException(status_code=500, detail="Unable to read saved waste records") from exc
+    return records
+
+
+def _record_date(record: Dict[str, Any]) -> date:
+    """Calendar day of a record in the server's local time zone."""
+    return datetime.fromisoformat(record["recorded_at"]).astimezone().date()
+
+
+def _total(records: List[Dict[str, Any]], key: str) -> float:
+    return round(sum(record.get(key) or 0 for record in records), 3)
+
+
+def get_daily_trends(records: List[Dict[str, Any]], days: int, today: date) -> List[Dict[str, Any]]:
+    """Food waste weight and estimated cost for each of the last `days` days."""
     trends = []
-    for i in range(num_days - 1, -1, -1):
-        target_date = today - timedelta(days=i)
-        idx = (num_days - 1 - i) % len(base_waste)
-        label = target_date.strftime("%b %d") + (" (Today)" if i == 0 else "")
+    for offset in range(days - 1, -1, -1):
+        target_date = today - timedelta(days=offset)
+        day_records = [r for r in records if _record_date(r) == target_date]
         trends.append({
             "date": target_date.isoformat(),
-            "day": label,
-            "total_food_waste_kg": base_waste[idx],
-            "cost_loss_rs": base_cost[idx],
-            "is_today": i == 0,
-            "is_demo": True
+            "day": target_date.strftime("%b %d") + (" (Today)" if offset == 0 else ""),
+            "total_food_waste_kg": _total(day_records, "weight_kg"),
+            "cost_loss_rs": round(_total(day_records, "cost_rs")),
+            "is_today": offset == 0,
         })
     return trends
 
 
+def get_waste_composition(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Food waste split by category, heaviest first."""
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    for record in records:
+        grouped.setdefault(record["food_category"], []).append(record)
+    total_weight = _total(records, "weight_kg")
+    rows = sorted(grouped.items(), key=lambda row: _total(row[1], "weight_kg"), reverse=True)
+    return [
+        {
+            "category": category,
+            "weight_kg": _total(items, "weight_kg"),
+            "percentage": round(_total(items, "weight_kg") / total_weight * 100, 1),
+            "cost_rs": round(_total(items, "cost_rs")),
+            "color": COMPOSITION_COLORS[index % len(COMPOSITION_COLORS)],
+            "source": f"{len(items)} logged {'entry' if len(items) == 1 else 'entries'}",
+        }
+        for index, (category, items) in enumerate(rows)
+    ]
+
+
 class BinTelemetryUpdate(BaseModel):
     fill_level_percent: Optional[float] = Field(default=None, ge=0, le=100)
-    current_weight_kg: Optional[float] = Field(default=None, ge=0)
+    current_weight_kg: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    weight_status: Optional[Literal["valid", "negative_drift", "negative", "not_tared", "unavailable", "invalid"]] = None
+    weight_tared: Optional[bool] = None
+    weight_raw_grams: Optional[float] = Field(default=None, allow_inf_nan=False)
     distance_cm: Optional[float] = Field(default=None, ge=0, le=500)
     sensor_status: Optional[str] = Field(default="valid")
     source: Optional[str] = Field(default="ESP32 Ultrasonic (HC-SR04)")
@@ -380,8 +461,15 @@ def _handle_full_bin_event(bin_data: Dict[str, Any]) -> Dict[str, Any]:
 @router.get("/metrics")
 def get_waste_metrics(days: int = 7):
     """Retrieve telemetry for four bins and detailed analytics for food waste."""
-    trend_data = get_daily_trends(days if days in {7, 14, 30} else 7)
+    period_days = days if days in {7, 14, 30} else 7
     now_utc = datetime.now(timezone.utc)
+    today = now_utc.astimezone().date()
+    records = _read_waste_records()
+    food_records = [r for r in records if r["main_category"] == "Food"]
+    today_records = [r for r in records if _record_date(r) == today]
+    today_food = [r for r in today_records if r["main_category"] == "Food"]
+    period_food = [r for r in food_records if 0 <= (today - _record_date(r)).days < period_days]
+    today_cost = f"LKR {_total(today_food, 'cost_rs'):,.2f}"
 
     # Dynamically verify food bin hardware telemetry & staleness
     food_bin = next((b for b in SMART_BIN_COMPARTMENTS if b["id"] == "food"), None)
@@ -416,6 +504,16 @@ def get_waste_metrics(days: int = 7):
         telemetry_source = "Stale Hardware Telemetry (Food Bin)"
         connection_verified = False
 
+    compartments = []
+    for bin_data in SMART_BIN_COMPARTMENTS:
+        bin_records = [r for r in today_records if BIN_ID_BY_CATEGORY[r["main_category"]] == bin_data["id"]]
+        compartment = {**bin_data, "cumulative_waste_today_kg": _total(bin_records, "weight_kg")}
+        if bin_data["id"] == "food":
+            compartment["cost_loss_today"] = f"{today_cost} (Est.)"
+            names = Counter(r["item"] or r["food_category"] for r in period_food)
+            compartment["frequent_items"] = [f"{name} ({count} logged)" for name, count in names.most_common(4)]
+        compartments.append(compartment)
+
     return {
         "researcher": "Pathirana P.R.T (IT23324060)",
         "module": "Component 4: Smart Waste Management",
@@ -432,13 +530,14 @@ def get_waste_metrics(days: int = 7):
         "full_bin_threshold_percent": FULL_BIN_THRESHOLD_PERCENT,
         "empty_bin_reset_threshold_percent": EMPTY_BIN_RESET_THRESHOLD_PERCENT,
         "registered_recycling_company_count": len(RECYCLING_COMPANIES),
-        "total_food_waste_today_kg": 28.5,
-        "total_cost_loss_today": "LKR 10,900.00",
+        "total_food_waste_today_kg": _total(today_food, "weight_kg"),
+        "total_cost_loss_today": today_cost,
+        "logged_entries_today": len(today_records),
         "is_demo_data": not is_food_live,
         "estimated_monthly_saving_potential": "LKR 84,500.00",
-        "compartments": SMART_BIN_COMPARTMENTS,
-        "waste_composition": WASTE_COMPOSITION,
-        "daily_trend": trend_data,
+        "compartments": compartments,
+        "waste_composition": get_waste_composition(period_food),
+        "daily_trend": get_daily_trends(food_records, period_days, today),
         "days_selected": days,
         "waste_reduction_recommendations": [
             "Rice Portioning Notice (Demo Scenario): Cooked rice accounts for 34.5% of recorded food waste. Evaluate reducing default portion by 15% with free refills on request.",
@@ -446,6 +545,40 @@ def get_waste_metrics(days: int = 7):
             "Closed Feedback to Component 1 (Simulation): Observed elevated Seafood Rice waste on Thursdays (recommended -8% kitchen prep adjustment for next cycle).",
         ],
     }
+
+
+@router.post("/records", status_code=status.HTTP_201_CREATED)
+def create_waste_record(entry: WasteRecordCreate):
+    """Save one manually logged waste entry."""
+    weight_kg = entry.weight / 1000 if entry.weight_unit == "grams" else entry.weight
+    cost_rs = None
+    if entry.main_category == "Food":
+        cost_rs = round(weight_kg * FOOD_COST_LKR_PER_KG[entry.food_category], 2)
+    record = {
+        **entry.model_dump(),
+        "id": str(uuid4()),
+        "weight_kg": round(weight_kg, 6),
+        "cost_rs": cost_rs,
+        "recorded_at": _sensor_timestamp(),
+        "source": "manual",
+    }
+    with WASTE_RECORDS_LOCK:
+        records = _read_waste_records()
+        records.append(record)
+        try:
+            WASTE_RECORDS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            temporary_file = WASTE_RECORDS_FILE.with_suffix(".tmp")
+            temporary_file.write_text(json.dumps(records, indent=2), encoding="utf-8")
+            temporary_file.replace(WASTE_RECORDS_FILE)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail="Unable to save the waste record") from exc
+    return record
+
+
+@router.get("/records")
+def list_waste_records():
+    records = _read_waste_records()
+    return {"records": records, "count": len(records)}
 
 
 @router.post("/bins/{bin_id}/telemetry")
@@ -475,10 +608,16 @@ def update_bin_telemetry(bin_id: str, telemetry: BinTelemetryUpdate):
             bin_data["ultrasonic_distance_cm"] = round(float(telemetry.distance_cm), 1)
 
     # Weight is optional: do not overwrite absent weight with zero or retain demo weight as live
-    if telemetry.current_weight_kg is not None:
-        bin_data["current_weight_kg"] = round(float(telemetry.current_weight_kg), 2)
+    weight_valid = telemetry.weight_tared is not False and telemetry.weight_status in (None, "valid", "negative_drift")
+    if telemetry.current_weight_kg is not None and weight_valid:
+        bin_data["current_weight_kg"] = round(float(telemetry.current_weight_kg), 6)
     else:
         bin_data["current_weight_kg"] = None
+
+    # Snapshot only: telemetry never creates waste records or increments totals.
+    bin_data["weight_status"] = telemetry.weight_status
+    bin_data["weight_tared"] = telemetry.weight_tared
+    bin_data["weight_raw_grams"] = telemetry.weight_raw_grams
 
     email_delivery = _handle_full_bin_event(bin_data)
     return {"bin": bin_data, "quotation_email": email_delivery}

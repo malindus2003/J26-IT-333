@@ -4,8 +4,8 @@
  * Component 4: Smart Waste Bin Identification & Monitoring
  * Researcher: Pathirana P.R.T (IT23324060)
  *
- * ESP32 Hardware Firmware: Food Waste Bin Ultrasonic Fill Level Monitor
- * Sensor: HC-SR04 Ultrasonic Distance Sensor
+ * ESP32 Hardware Firmware: Fill Level + Measured Weight Monitor
+ * Sensors: HC-SR04 Ultrasonic + HX711 Load Cell Amplifier
  * Microcontroller: ESP32 Development Board (NodeMCU / DevKit V1)
  * ==============================================================================
  *
@@ -31,12 +31,23 @@
 
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <HX711.h>
+#include <math.h>
+#include <string.h>
 
 // ==========================================
 // 1. PIN & CALIBRATION CONFIGURATION
 // ==========================================
 const int TRIG_PIN = 5;
 const int ECHO_PIN = 18;
+const int HX711_DOUT_PIN = 19; // DT/DOUT; VCC -> 3.3V, GND -> GND
+const int HX711_SCK_PIN = 23;
+const float HX711_CALIBRATION_FACTOR = 412.120880f; // Counts/gram; provisional after remounting
+const float NEGATIVE_DRIFT_GRAMS = 2.0f; // Only [-2, 0) g is sent as zero; raw grams remain visible
+const unsigned long HX711_READY_TIMEOUT_MS = 150;
+const byte TARE_SAMPLES = 10;
+HX711 scale;
+bool scaleTared = false;
 
 const float EMPTY_CM = 35.0; // Distance when bin is completely empty
 const float FULL_CM  =  8.0; // Distance when bin is full to threshold
@@ -49,8 +60,12 @@ const unsigned int  HTTP_TIMEOUT_MS = 3000;      // 3-second bounded HTTP timeou
 // 2. NETWORK & BACKEND CONFIGURATION
 // ==========================================
 // Replace with your local Wi-Fi credentials (both ESP32 and laptop must be on this network):
+#if __has_include("local_credentials.h")
+#include "local_credentials.h" // Ignored local file; never print credentials
+#else
 const char* WIFI_SSID     = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+#endif
 
 // Laptop LAN IPv4 Address running FastAPI backend:
 // (Run 'Get-NetIPAddress' on laptop to confirm. Detected LAN IP: 10.188.212.232)
@@ -59,7 +74,7 @@ const int   BACKEND_PORT = 8000;
 
 // Device & Component Metadata
 const char* DEVICE_ID = "esp32-waste-food-01";
-const char* SOURCE_ID = "ESP32 Ultrasonic (HC-SR04)";
+const char* SOURCE_ID = "ESP32 HC-SR04 + HX711 (measurement location unconfirmed)";
 
 // Telemetry Endpoint URL
 String telemetryUrl;
@@ -75,6 +90,82 @@ struct UltrasonicReading {
   float distanceCm;
   float fillPercent;
 };
+
+struct WeightReading {
+  bool ready;
+  bool valid;
+  float grams;
+  float kilograms;
+  const char* status;
+};
+
+// Explicit prototypes keep Arduino's generated prototypes after the custom types.
+UltrasonicReading readUltrasonicSensor();
+WeightReading readWeight();
+void sendTelemetry(const UltrasonicReading& reading, const WeightReading& weight);
+
+bool readScaleRaw(long& raw) {
+  // Never use multi-sample get_units()/tare(): each sample needs its own timeout.
+  if (!scale.wait_ready_timeout(HX711_READY_TIMEOUT_MS, 1)) return false;
+  raw = scale.read(); // One already-ready conversion; only this loop owns the HX711
+  return true;
+}
+
+void handleSerialCommand() {
+  // Bounded processing even when a host continuously writes to Serial.
+  for (byte i = 0; i < 16 && Serial.available(); ++i) {
+    char command = Serial.read();
+    if (command != 't' && command != 'T') continue;
+    Serial.println(F("[TARE] Platform must be EMPTY. Keep it still while sampling."));
+    scaleTared = false;
+    int64_t sum = 0;
+    for (byte sample = 0; sample < TARE_SAMPLES; ++sample) {
+      long raw;
+      if (!readScaleRaw(raw) || raw <= -8388608L || raw >= 8388607L) {
+        Serial.println(F("[TARE] FAILED: HX711 unavailable/saturated. Weight is null. Empty platform, then send t to retry."));
+        return;
+      }
+      sum += raw;
+    }
+    scale.set_offset(static_cast<long>(sum / TARE_SAMPLES));
+    scaleTared = true;
+    Serial.println(F("[TARE] Complete. Provisional calibration; verify with the known 55 g object."));
+    return;
+  }
+}
+
+WeightReading readWeight() {
+  WeightReading result = {false, false, NAN, 0.0f, "unavailable"};
+  long raw;
+  if (!readScaleRaw(raw)) {
+    // Reconnection may change zero: require an explicit tare again.
+    scaleTared = false;
+    return result;
+  }
+  result.ready = true;
+  if (raw <= -8388608L || raw >= 8388607L) {
+    scaleTared = false;
+    result.status = "invalid";
+    return result;
+  }
+  if (!scaleTared) {
+    result.status = "not_tared";
+    return result;
+  }
+  result.grams = (static_cast<double>(raw) - scale.get_offset()) / scale.get_scale();
+  if (!isfinite(result.grams)) {
+    result.status = "invalid";
+    return result;
+  }
+  if (result.grams < -NEGATIVE_DRIFT_GRAMS) {
+    result.status = "negative"; // Preserve signed grams in diagnostics, send null kg
+    return result;
+  }
+  result.valid = true;
+  result.status = result.grams < 0 ? "negative_drift" : "valid";
+  result.kilograms = (result.grams < 0 ? 0.0f : result.grams) / 1000.0f;
+  return result;
+}
 
 UltrasonicReading readUltrasonicSensor() {
   UltrasonicReading reading;
@@ -131,8 +222,7 @@ void ensureWiFiConnected() {
   }
 
   Serial.println();
-  Serial.print(F("[WIFI] Connecting to "));
-  Serial.print(WIFI_SSID);
+  Serial.print(F("[WIFI] Connecting to configured network"));
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -159,7 +249,7 @@ void ensureWiFiConnected() {
 // ==========================================
 // 5. HTTP TELEMETRY TRANSMISSION
 // ==========================================
-void sendTelemetry(const UltrasonicReading& reading) {
+void sendTelemetry(const UltrasonicReading& reading, const WeightReading& weight) {
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println(F("[HTTP] Skipped send - Wi-Fi is not connected."));
     return;
@@ -167,6 +257,7 @@ void sendTelemetry(const UltrasonicReading& reading) {
 
   HTTPClient http;
   http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
 
   if (!http.begin(telemetryUrl)) {
     Serial.println(F("[HTTP ERROR] Failed to initialize connection to endpoint."));
@@ -184,8 +275,6 @@ void sendTelemetry(const UltrasonicReading& reading) {
     payload += "\"sensor_status\":\"valid\",";
     payload += "\"source\":\"" + String(SOURCE_ID) + "\",";
     payload += "\"device_id\":\"" + String(DEVICE_ID) + "\"";
-    // NOTE: current_weight_kg is intentionally omitted.
-    // Ultrasonic does not measure weight; load cell is not yet integrated.
     payload += "}";
   } else {
     // Academic honesty: No echo means unavailable, never 0%
@@ -197,6 +286,15 @@ void sendTelemetry(const UltrasonicReading& reading) {
     payload += "\"device_id\":\"" + String(DEVICE_ID) + "\"";
     payload += "}";
   }
+
+  payload.remove(payload.length() - 1); // Add independent weight state in both echo paths
+  payload += ",\"current_weight_kg\":";
+  payload += weight.valid ? String(weight.kilograms, 6) : String("null");
+  payload += ",\"weight_status\":\"" + String(weight.status) + "\"";
+  payload += ",\"weight_tared\":" + String(scaleTared ? "true" : "false");
+  payload += ",\"weight_raw_grams\":";
+  payload += isfinite(weight.grams) ? String(weight.grams, 2) : String("null");
+  payload += "}";
 
   Serial.println(F("--------------------------------------------------"));
   Serial.print(F("[TELEMETRY POST] Sending to: "));
@@ -211,9 +309,6 @@ void sendTelemetry(const UltrasonicReading& reading) {
     Serial.print(httpCode);
     if (httpCode == HTTP_CODE_OK || httpCode == HTTP_CODE_CREATED) {
       Serial.println(F(" OK (Processed by FastAPI)"));
-      String response = http.getString();
-      Serial.print(F("[SERVER RESPONSE] "));
-      Serial.println(response);
     } else {
       Serial.print(F(" (Unexpected response code: "));
       Serial.print(httpCode);
@@ -248,6 +343,14 @@ void setup() {
   pinMode(ECHO_PIN, INPUT);
   digitalWrite(TRIG_PIN, LOW);
 
+  scale.begin(HX711_DOUT_PIN, HX711_SCK_PIN);
+  // Keep a disconnected DOUT high instead of interpreting a floating input as ready.
+  pinMode(HX711_DOUT_PIN, INPUT_PULLUP);
+  scale.set_scale(HX711_CALIBRATION_FACTOR);
+  Serial.println(F("[HX711] No startup tare. EMPTY the platform, then send 't' at 115200 baud."));
+  Serial.print(F("[HX711] Ready: "));
+  Serial.println(scale.is_ready() ? F("yes") : F("no"));
+
   // Construct target telemetry URL
   telemetryUrl = "http://" + String(BACKEND_HOST) + ":" + String(BACKEND_PORT) + "/api/waste/bins/food/telemetry";
   Serial.print(F("[CONFIG] Backend Target: "));
@@ -258,6 +361,7 @@ void setup() {
 }
 
 void loop() {
+  handleSerialCommand();
   unsigned long currentMillis = millis();
 
   // Maintain Wi-Fi connectivity
@@ -271,6 +375,20 @@ void loop() {
 
     // 1. Acquire HC-SR04 reading
     UltrasonicReading reading = readUltrasonicSensor();
+    WeightReading weight = readWeight();
+    Serial.print(F("[HX711] Ready: "));
+    Serial.print(weight.ready ? F("yes") : F("no"));
+    Serial.print(F(" | Tared: "));
+    Serial.print(scaleTared ? F("yes") : F("no (empty platform, send t)"));
+    Serial.print(F(" | Measured grams: "));
+    if (isfinite(weight.grams)) Serial.print(weight.grams, 2);
+    else Serial.print(F("UNAVAILABLE"));
+    Serial.print(F(" | Status: "));
+    Serial.println(weight.status);
+    if (strcmp(weight.status, "negative_drift") == 0)
+      Serial.println(F("[HX711] Small negative drift (-2..0 g): sending 0 kg; signed grams shown above."));
+    if (strcmp(weight.status, "negative") == 0)
+      Serial.println(F("[HX711] Substantial negative reading: sending null. Check mounting/calibration and tare only when empty."));
 
     // 2. Serial Diagnostics
     if (reading.isValid) {
@@ -284,7 +402,7 @@ void loop() {
     }
 
     // 3. Transmit to backend
-    sendTelemetry(reading);
+    sendTelemetry(reading, weight);
   }
 
   delay(20); // Yield to ESP32 RTOS background watchdog

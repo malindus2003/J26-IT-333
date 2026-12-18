@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ClipboardPlus, X } from 'lucide-react';
+import axios from 'axios';
 
 const MAIN_CATEGORIES = ['Food', 'Plastic', 'Paper', 'General Waste'];
 
@@ -83,7 +84,7 @@ function SelectField({ id, label, value, onChange, options, required = false, pl
         value={value}
         onChange={onChange}
         required={required}
-        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-100"
+        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-100"
       >
         <option value="">{placeholder}</option>
         {options.map((option) => (
@@ -96,8 +97,8 @@ function SelectField({ id, label, value, onChange, options, required = false, pl
 
 function Section({ title, children }) {
   return (
-    <section className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-950/40 sm:p-5">
-      <h4 className="border-b border-slate-200 pb-2 text-xs font-bold uppercase tracking-wider text-rose-600 dark:border-slate-800 dark:text-rose-400">
+    <section className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-950/40 sm:p-5">
+      <h4 className="border-b border-slate-200 pb-2 text-xs font-medium text-emerald-600 dark:border-slate-800 dark:text-emerald-400">
         {title}
       </h4>
       {children}
@@ -105,13 +106,22 @@ function Section({ title, children }) {
   );
 }
 
-export default function WasteRegistrationModal({ isOpen, onClose }) {
+export default function WasteRegistrationModal({ isOpen, onClose, onSaved }) {
   const [form, setForm] = useState(INITIAL_FORM);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+
+  // Reset only when the dialog opens. The parent re-renders on every poll, so
+  // this must not depend on callback props.
+  useEffect(() => {
+    if (!isOpen) return;
+    setForm(INITIAL_FORM);
+    setSaving(false);
+    setSaveError(null);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
-
-    setForm(INITIAL_FORM);
 
     const handleEscape = (event) => {
       if (event.key === 'Escape') onClose();
@@ -175,12 +185,13 @@ export default function WasteRegistrationModal({ isOpen, onClose }) {
     }));
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (saving) return;
 
     const commonFields = {
       weight: Number(form.weight),
-      weightUnit: form.weightUnit,
+      weight_unit: form.weightUnit,
       quantity: form.quantity === '' ? null : Number(form.quantity),
       location: form.location,
       notes: form.notes.trim(),
@@ -190,22 +201,31 @@ export default function WasteRegistrationModal({ isOpen, onClose }) {
 
     if (form.mainCategory === 'Food') {
       registration = {
-        mainCategory: form.mainCategory,
-        foodCategory: form.foodCategory,
+        main_category: form.mainCategory,
+        food_category: form.foodCategory,
         item: form.item,
         part: form.part,
-        wasteStage: form.wasteStage,
+        waste_stage: form.wasteStage,
         edibility: form.edibility,
         condition: form.condition,
         reason: form.reason,
         ...commonFields,
       };
     } else {
-      registration = { mainCategory: form.mainCategory, ...commonFields };
+      registration = { main_category: form.mainCategory, ...commonFields };
     }
 
-    console.log('Registered wastage:', registration);
-    onClose();
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await axios.post('http://localhost:8000/api/waste/records', registration, { timeout: 10000 });
+      onSaved?.();
+      onClose();
+    } catch (err) {
+      console.error('Failed to save waste record:', err);
+      setSaveError('Could not save this entry. Check that the backend is running, then try again.');
+      setSaving(false);
+    }
   };
 
   const foodItems = form.foodCategory ? FOOD_ITEMS[form.foodCategory] : [];
@@ -220,21 +240,21 @@ export default function WasteRegistrationModal({ isOpen, onClose }) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-black/40 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/60">
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-black/40 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/60">
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-800 sm:px-6">
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 rounded-xl bg-rose-50 p-2 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400">
+            <span className="mt-0.5 rounded-xl bg-emerald-50 p-2 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400">
               <ClipboardPlus className="h-5 w-5" />
             </span>
             <div>
-              <h3 id="waste-registration-title" className="text-lg font-bold text-slate-900 dark:text-white">Register Wastage</h3>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Record detailed food-waste data or update Plastic and Paper bin weight.</p>
+              <h3 id="waste-registration-title" className="text-lg font-medium text-slate-900 dark:text-white">Register Wastage</h3>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Saved entries update today’s totals and the waste analytics.</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
             aria-label="Close waste registration form"
           >
             <X className="h-5 w-5" />
@@ -330,7 +350,7 @@ export default function WasteRegistrationModal({ isOpen, onClose }) {
             <Section title="Measurement">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label htmlFor="waste-weight" className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Weight<span className="ml-1 text-rose-400">*</span></span>
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Total weight<span className="ml-1 text-rose-400">*</span></span>
                   <input
                     id="waste-weight"
                     type="number"
@@ -340,7 +360,7 @@ export default function WasteRegistrationModal({ isOpen, onClose }) {
                     value={form.weight}
                     onChange={(event) => updateField('weight', event.target.value)}
                     placeholder="120"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-100 dark:placeholder:text-slate-600"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-100 dark:placeholder:text-slate-600"
                   />
                 </label>
                 <SelectField
@@ -360,7 +380,7 @@ export default function WasteRegistrationModal({ isOpen, onClose }) {
                     step="1"
                     value={form.quantity}
                     onChange={(event) => updateField('quantity', event.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-100"
                   />
                 </label>
                 <SelectField
@@ -378,13 +398,19 @@ export default function WasteRegistrationModal({ isOpen, onClose }) {
                     value={form.notes}
                     onChange={(event) => updateField('notes', event.target.value)}
                     placeholder="Leftover rice from customer table."
-                    className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-100 dark:placeholder:text-slate-600"
+                    className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-100 dark:placeholder:text-slate-600"
                   />
                 </label>
               </div>
             </Section>
           </div>
         </form>
+
+        {saveError && (
+          <p role="alert" className="border-t border-rose-200 bg-rose-50 px-5 py-2.5 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 sm:px-6">
+            {saveError}
+          </p>
+        )}
 
         <div className="flex flex-col-reverse gap-3 border-t border-slate-200 bg-slate-50/95 px-5 py-4 dark:border-slate-800 dark:bg-slate-900/95 sm:flex-row sm:justify-end sm:px-6">
           <button
@@ -397,9 +423,10 @@ export default function WasteRegistrationModal({ isOpen, onClose }) {
           <button
             type="submit"
             form="waste-registration-form"
-            className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-rose-600/20 transition hover:bg-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-400"
+            disabled={saving}
+            className="disabled:opacity-60 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-400"
           >
-            Register Wastage
+            {saving ? 'Saving…' : 'Register Wastage'}
           </button>
         </div>
       </div>
