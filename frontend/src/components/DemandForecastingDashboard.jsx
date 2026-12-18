@@ -56,7 +56,8 @@ const buildFallback7DayContext = () => {
       is_salary_period: dt.getDate() >= 25 || dt.getDate() <= 2,
       confirmed_reservations_count: 0,
       confirmed_reservations_pax: 0,
-      recommended_discount_pct: 0,
+      recommended_offer_category: null,
+      recommended_offer_reason: null,
       branch_city: 'Trincomalee'
     });
   }
@@ -103,6 +104,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
   const [simContextLoading, setSimContextLoading] = useState(false);
   const [simDate, setSimDate] = useState(() => buildFallback7DayContext()[0].date);
   const [simReservations, setSimReservations] = useState('40');
+  const [simPromoCategory, setSimPromoCategory] = useState('All');
   const [simPromo, setSimPromo] = useState('10');
   const [simShift, setSimShift] = useState('Dinner');
   const [simErrors, setSimErrors] = useState({ reservations: '', promo: '' });
@@ -368,6 +370,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
     if (matched) {
       setSimReservations(String(matched.confirmed_reservations_pax ?? 0));
     }
+    setSimPromoCategory('All');
     setSimErrors({ reservations: '', promo: '' });
     setSimRequestError('');
     setSimResult(null);
@@ -396,6 +399,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
     } else {
       setSimReservations('0');
     }
+    setSimPromoCategory('All');
     setSimPromo('10');
     setSimShift('Dinner');
     setSimErrors({ reservations: '', promo: '' });
@@ -434,9 +438,11 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
         reservations_count: Number(simReservations),
         is_holiday: Boolean(dayCtx?.is_holiday),
         active_promo_pct: Number(promoRaw),
+        promo_category: simPromoCategory,
         day_of_week: dayCtx?.day_of_week || 'Friday',
         meal_shift: simShift
       });
+      setSimSelectedCategory('All');
       setSimResult(res.data);
     } catch (err) {
       console.error("Simulation failed:", err);
@@ -1337,9 +1343,9 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
               </div>
             </div>
 
-            {/* Clean 4-Control Input Row */}
+            {/* Clean 5-Control Input Row */}
             <div className="space-y-3 bg-[#f7faf8] dark:bg-slate-800/40 p-4 sm:p-5 rounded-2xl border border-[#dce8e0] dark:border-slate-700/80">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
                 
                 {/* 1. Target Date (Next 7 Days Dropdown) */}
                 <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
@@ -1422,7 +1428,27 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   )}
                 </div>
 
-                {/* 4. Marketing Promotion Discount (%) */}
+                {/* 4. Offer Category (All or Specific Main Category) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-promo-category" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Layers className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" aria-hidden="true" />
+                    <span>Offer Category</span>
+                  </label>
+                  <select
+                    id="sim-promo-category"
+                    name="promo_category"
+                    value={simPromoCategory}
+                    onChange={e => setSimPromoCategory(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl text-xs bg-[#f9fbfa] dark:bg-slate-950 border border-[#c8d8cd] dark:border-slate-700 text-slate-900 dark:text-white font-semibold hover:border-purple-500/70 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-purple-600"
+                  >
+                    <option value="All">All Categories</option>
+                    {MAIN_MENU_CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 5. Marketing Promotion Discount (%) */}
                 <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
                   <label htmlFor="sim-promo" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
                     <Zap className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" aria-hidden="true" />
@@ -1466,9 +1492,10 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
 
               </div>
 
-              {/* Slim Selected-Date Live Context Chips */}
+              {/* Slim Selected-Date Live Context Chips + Category Offer Suggestion */}
               {selectedSimDayContext && (
-                <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-[#dce8e0] dark:border-slate-700/80 text-xs">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-[#dce8e0] dark:border-slate-700/80 text-xs">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30 font-semibold text-[11px]">
                       <CloudRain className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
                       {selectedSimDayContext.weather_condition} ({selectedSimDayContext.temperature_c}°C{selectedSimDayContext.rainfall_mm > 0 ? `, ${selectedSimDayContext.rainfall_mm}mm` : ''})
@@ -1492,18 +1519,28 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                       <Users className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
                       {selectedSimDayContext.confirmed_reservations_pax} Pax Booked ({selectedSimDayContext.confirmed_reservations_count})
                     </span>
+                  </div>
 
-                    {selectedSimDayContext.recommended_discount_pct > 0 && (
+                  {selectedSimDayContext.recommended_offer_category && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/90 dark:border-purple-800/70">
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-purple-900 dark:text-purple-200">
+                        <Sparkles className="h-4 w-4 flex-shrink-0 text-purple-600 dark:text-purple-400" aria-hidden="true" />
+                        <span>{selectedSimDayContext.recommended_offer_reason}</span>
+                      </span>
                       <button
                         type="button"
-                        onClick={() => handleSimPromoInputChange(String(selectedSimDayContext.recommended_discount_pct))}
-                        title="Click to apply recommended discount"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/20 dark:hover:bg-purple-500/30 text-purple-800 dark:text-purple-200 border border-purple-300/80 dark:border-purple-500/40 font-bold text-[11px] transition-colors cursor-pointer sm:ml-auto"
+                        onClick={() => {
+                          setSimPromoCategory(selectedSimDayContext.recommended_offer_category);
+                          if (simPromoInputRef.current) {
+                            simPromoInputRef.current.focus();
+                          }
+                        }}
+                        className="px-3 py-1 rounded-lg text-[11px] font-bold bg-purple-700 hover:bg-purple-800 text-white transition-colors cursor-pointer"
                       >
-                        <Sparkles className="h-3.5 w-3.5 flex-shrink-0 text-purple-600 dark:text-purple-300" aria-hidden="true" />
-                        <span>Recommended Discount: {selectedSimDayContext.recommended_discount_pct}% Off</span>
+                        Select {selectedSimDayContext.recommended_offer_category}
                       </button>
-                    )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1516,42 +1553,49 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
             )}
 
             {/* Simulation Results Display */}
-            {simResult && (
+            {simResult && (() => {
+              const appliedScope = simResult.scenario_applied?.promo_category || 'All';
+              const activeBadgeLabel = appliedScope !== 'All'
+                ? appliedScope
+                : (simSelectedCategory !== 'All' ? simSelectedCategory : '');
+              return (
               <div role="status" aria-live="polite" className="space-y-4 pt-3 border-t border-[#e2ece5] dark:border-slate-800 animate-fadeIn">
                 {/* Clean Summary Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
                     <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
-                      Total Projected Demand{simSelectedCategory !== 'All' ? ` • ${simSelectedCategory}` : ''}
+                      Total Projected Demand{activeBadgeLabel ? ` • ${activeBadgeLabel}` : ''}
                     </span>
                     <div className="text-xl font-black text-slate-900 dark:text-white mt-1">{simDisplayedOrders} Orders</div>
                   </div>
 
                   <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
                     <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
-                      Recommended Prep Target{simSelectedCategory !== 'All' ? ` • ${simSelectedCategory}` : ''}
+                      Recommended Prep Target{activeBadgeLabel ? ` • ${activeBadgeLabel}` : ''}
                     </span>
                     <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{simDisplayedPrep} Portions</div>
                   </div>
                 </div>
 
-                {/* Category Filter Pills (Standard 6 Restaurant Categories) */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                  {categories.map(cat => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setSimSelectedCategory(cat)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
-                        simSelectedCategory === cat
-                          ? 'bg-emerald-700 text-white shadow-sm'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
+                {/* Category Filter Pills (Shown only when simulating All Categories) */}
+                {appliedScope === 'All' && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                    {categories.map(cat => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setSimSelectedCategory(cat)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                          simSelectedCategory === cat
+                            ? 'bg-emerald-700 text-white shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {/* Simulated Item Sizing Table */}
                 <div className="overflow-x-auto rounded-2xl border border-[#cbdad0] dark:border-slate-800">
@@ -1592,7 +1636,8 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                 </div>
 
               </div>
-            )}
+              );
+            })()}
 
           </form>
 
