@@ -13,7 +13,7 @@ export function measuredWeightText(bin, now = Date.now()) {
 export function measuredWeightNote(bin, now = Date.now()) {
   if (!bin || bin.id !== 'food') return bin?.current_weight_kg != null ? 'Demo weight — hardware unverified' : 'No weight measurement';
   const age = now - new Date(bin.last_sensor_update).getTime();
-  if (!bin.last_sensor_update) return 'Awaiting HX711 telemetry';
+  if (!bin.last_sensor_update) return 'Waiting for the weight sensor';
   if (!Number.isFinite(age) || age > 15000) return 'Stale measurement — not a live weight';
   switch (bin.weight_status) {
     case 'not_tared': return "Empty the platform, then send 't' in Serial Monitor";

@@ -63,7 +63,7 @@ function getBinTelemetryState(bin) {
 
     if (isStale) {
       return {
-        badge: 'Telemetry Stale (>15s)',
+        badge: 'No update for 15 s',
         statusText: 'STALE (>15S)',
         fillText: bin.fill_level_percent != null ? `${bin.fill_level_percent}% (Stale)` : 'No data',
         weightText: measuredWeightText(bin),
@@ -192,7 +192,7 @@ export default function WasteBinDetailsModal({ bin, onClose }) {
 
         <div className="pr-12">
           <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-            Bin Hardware Telemetry & Compartment State
+            Bin details
           </span>
           <h3 id="waste-bin-details-title" className="mt-1 text-xl font-medium text-slate-900 dark:text-white">
             {bin.name}
@@ -301,7 +301,7 @@ export default function WasteBinDetailsModal({ bin, onClose }) {
               <Clock3 className="mt-0.5 h-4 w-4 flex-shrink-0 text-sky-500" />
               <div className="flex-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Telemetry Stream</span>
+                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Live readings</span>
                   {bin.ultrasonic_distance_cm != null && (
                     <span className="text-[11px] font-mono font-medium text-emerald-600 dark:text-emerald-400">
                       HC-SR04: {bin.ultrasonic_distance_cm} cm

@@ -482,13 +482,13 @@ def get_waste_metrics(days: int = 7):
             age_sec = (now_utc - last_dt).total_seconds()
             if age_sec > 15.0:
                 food_is_stale = True
-                food_bin["connection_status"] = "Telemetry Stale (>15s)"
+                food_bin["connection_status"] = "No update for 15 s"
             else:
                 is_food_live = True
         except Exception:
             pass
 
-    mcu_name = "ESP32 Controller (Demo Telemetry)"
+    mcu_name = "ESP32 Controller (demo)"
     mcu_status = "Demo data - hardware connection not verified"
     telemetry_source = "Demo data - hardware connection not verified"
     connection_verified = False
@@ -496,12 +496,12 @@ def get_waste_metrics(days: int = 7):
     if is_food_live:
         mcu_name = "ESP32 Controller (Live HC-SR04 Stream)"
         mcu_status = "Food Bin: Live Hardware Connected"
-        telemetry_source = "Live ESP32 Stream (Food Bin) | Simulated (Plastic/Paper)"
+        telemetry_source = "Live ESP32 (Food Bin) | Simulated (Plastic/Paper)"
         connection_verified = True
     elif food_is_stale:
         mcu_name = "ESP32 Controller (Stale >15s)"
-        mcu_status = "Telemetry Stale (>15s without update)"
-        telemetry_source = "Stale Hardware Telemetry (Food Bin)"
+        mcu_status = "No update for 15 s"
+        telemetry_source = "Stale data (Food Bin)"
         connection_verified = False
 
     compartments = []
@@ -517,7 +517,7 @@ def get_waste_metrics(days: int = 7):
     return {
         "researcher": "Pathirana P.R.T (IT23324060)",
         "module": "Component 4: Smart Waste Management",
-        "description": "Four-bin IoT telemetry, YOLO AI optical recognition, and circular recycling logistics.",
+        "description": "Waste bin monitoring, food scanner and recycling.",
         "hardware_status": {
             "mcu": mcu_name,
             "bin_array": "4 Bins (Food: ESP32 Ultrasonic; Plastic/Paper: Demo; General: Unconfigured)",

@@ -1,6 +1,18 @@
 import { measuredWeightText, measuredWeightNote } from '../utils/weightTelemetry';
 import React, { useState, useEffect } from 'react';
-import { AlertTriangle, ArrowRight, Building2, Info, Plus } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Banknote,
+  Building2,
+  Info,
+  Plus,
+  Recycle,
+  ScanLine,
+  Scale,
+  Trash2,
+  Leaf,
+} from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -47,7 +59,7 @@ function getBinTelemetryState(comp) {
 
     if (!hasUpdate) {
       return {
-        badge: comp.connection_status || 'Awaiting ESP32 hardware connection...',
+        badge: 'Waiting for ESP32',
         statusText: 'Awaiting ESP32',
         fillText: 'No data',
         weightText: 'No data',
@@ -60,7 +72,7 @@ function getBinTelemetryState(comp) {
 
     if (isStale) {
       return {
-        badge: 'Telemetry Stale (>15s)',
+        badge: 'No update for 15 s',
         statusText: 'Stale',
         fillText: comp.fill_level_percent != null ? `${comp.fill_level_percent}% (Stale)` : 'No data',
         weightText: measuredWeightText(comp),
@@ -73,7 +85,7 @@ function getBinTelemetryState(comp) {
 
     if (isNoEcho) {
       return {
-        badge: 'ESP32 Online (Sensor: No Echo)',
+        badge: 'Online, no sensor echo',
         statusText: 'No echo',
         fillText: 'No data (No echo)',
         weightText: measuredWeightText(comp),
@@ -85,7 +97,7 @@ function getBinTelemetryState(comp) {
     }
 
     return {
-      badge: 'Live Hardware Connected (ESP32)',
+      badge: 'Live from ESP32',
       statusText: comp.status || 'Normal',
       fillText: comp.fill_level_percent != null ? `${comp.fill_level_percent}%` : 'No data',
       weightText: measuredWeightText(comp),
@@ -112,7 +124,7 @@ function getBinTelemetryState(comp) {
 
   // Plastic & Paper (Demo compartments)
   return {
-    badge: comp.connection_status || 'Demo data — hardware connection not verified',
+    badge: 'Demo data',
     statusText: comp.status || 'Normal',
     fillText: comp.fill_level_percent != null ? `${comp.fill_level_percent}%` : 'No data',
     weightText: measuredWeightText(comp),
@@ -123,38 +135,65 @@ function getBinTelemetryState(comp) {
   };
 }
 
-const card = 'rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
+const card = 'rounded-2xl border border-slate-200/70 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900';
+const lift = 'transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0';
 const muted = 'text-slate-500 dark:text-slate-400';
 const heading = 'text-sm font-semibold text-slate-900 dark:text-white';
-const primaryButton = 'inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
-const secondaryButton = 'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800';
-const linkButton = 'inline-flex items-center gap-1 text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400';
+const primaryButton = 'inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-emerald-700 hover:shadow-md active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2';
+const secondaryButton = 'inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition-all duration-200 hover:bg-slate-50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800';
+const linkButton = 'inline-flex items-center gap-1 text-sm font-medium text-emerald-700 transition-all hover:gap-2 hover:underline dark:text-emerald-400';
 
 const TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'recognition', label: 'Food scanner' },
-  { id: 'analytics', label: 'Analytics' },
-  { id: 'recycling', label: 'Recycling' },
+  { id: 'overview', label: 'Overview', icon: Trash2 },
+  { id: 'recognition', label: 'Food scanner', icon: ScanLine },
+  { id: 'analytics', label: 'Trends', icon: Leaf },
+  { id: 'recycling', label: 'Recycling', icon: Recycle },
 ];
+
 
 // Colour is reserved for states that need attention.
 function getTone(status, tState = {}) {
   if (tState.isStale || tState.noEcho || status === 'Almost Full') {
-    return { pill: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400', bar: 'bg-amber-500' };
+    return { pill: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400', bar: 'bg-amber-500', ring: '#d97706' };
   }
   if (status === 'Full') {
-    return { pill: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400', bar: 'bg-rose-500' };
+    return { pill: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400', bar: 'bg-rose-500', ring: '#e11d48' };
   }
-  return { pill: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300', bar: 'bg-emerald-500' };
+  return { pill: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300', bar: 'bg-emerald-500', ring: '#059669' };
 }
 
 function Pill({ tone, children }) {
   return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{children}</span>;
 }
 
+function Ring({ percent, color, label }) {
+  const circumference = 226.2;
+  const has = percent != null;
+  return (
+    <div className="relative h-[88px] w-[88px] shrink-0">
+      <svg width="88" height="88" viewBox="0 0 88 88" role="img" aria-label={label}>
+        <circle cx="44" cy="44" r="36" fill="none" strokeWidth="10" className="stroke-slate-100 dark:stroke-slate-800" />
+        {has && (
+          <circle
+            cx="44" cy="44" r="36" fill="none" strokeWidth="10" strokeLinecap="round"
+            stroke={color}
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - Math.min(Math.max(percent, 0), 100) / 100)}
+            transform="rotate(-90 44 44)"
+            style={{ transition: 'stroke-dashoffset 0.6s ease' }}
+          />
+        )}
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-xl font-bold tabular-nums text-slate-900 dark:text-white">
+        {has ? `${percent}%` : '–'}
+      </span>
+    </div>
+  );
+}
+
 function FillBar({ percent, tone }) {
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
       {percent != null && (
         <div className={`h-full rounded-full transition-all duration-500 ${tone}`} style={{ width: `${percent}%` }} />
       )}
@@ -162,12 +201,17 @@ function FillBar({ percent, tone }) {
   );
 }
 
-function Stat({ label, value, note }) {
+function Stat({ label, value, note, icon: Icon, accent = 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400' }) {
   return (
-    <div className="bg-white p-5 dark:bg-slate-900">
-      <dt className={`text-sm ${muted}`}>{label}</dt>
-      <dd className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white">{value}</dd>
-      <dd className={`mt-1 text-xs ${muted}`}>{note}</dd>
+    <div className={`${card} ${lift} flex flex-col justify-between gap-5 p-6`}>
+      <span className={`flex h-11 w-11 items-center justify-center rounded-2xl ${accent}`}>
+        <Icon className="h-5 w-5" />
+      </span>
+      <div className="min-w-0">
+        <dt className={`text-sm ${muted}`}>{label}</dt>
+        <dd className="mt-1 truncate text-3xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">{value}</dd>
+        <dd className={`mt-1 text-xs ${muted}`}>{note}</dd>
+      </div>
     </div>
   );
 }
@@ -227,7 +271,7 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
     } catch (err) {
       console.error('Failed to load waste metrics from API:', err);
       if (!isPolling) {
-        setApiError('Unable to reach backend waste service. Real-time telemetry is currently unavailable.');
+        setApiError('The backend is not responding. Start it and try again.');
         setData(null);
       }
     } finally {
@@ -259,7 +303,6 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
         <AlertTriangle className="mx-auto h-6 w-6 text-rose-600" />
         <h3 className={heading}>Can’t reach the waste service</h3>
         <p className={`mx-auto max-w-md text-sm ${muted}`}>{apiError}</p>
-        <p className="text-xs text-slate-400">Demo values are not substituted when the API fails.</p>
         <button type="button" onClick={() => fetchWasteData(daysFilter)} className={primaryButton}>
           Retry
         </button>
@@ -268,6 +311,24 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
   }
 
   const foodBin = data.compartments.find((c) => c.id === 'food');
+  const foodState = getBinTelemetryState(foodBin);
+  const attentionBins = data.compartments.filter((c) => {
+    const s = getBinTelemetryState(c);
+    return s.isStale || s.noEcho || c.status === 'Full' || c.status === 'Almost Full';
+  });
+  const sensorLabel = foodState.badge === 'Live from ESP32' ? 'Sensor live' : foodState.badge;
+  const waitingForData = !foodBin?.last_sensor_update;
+  const heroTone = attentionBins.length
+    ? 'bg-amber-700'
+    : waitingForData
+      ? 'bg-slate-700 dark:bg-slate-800'
+      : 'bg-emerald-700';
+  const trend = (data.daily_trend || []).slice(-7);
+  const weekMax = Math.max(0, ...trend.map((t) => Number(t.total_food_waste_kg) || 0));
+  const weekDays = trend.map((t) => {
+    const kg = Number(t.total_food_waste_kg) || 0;
+    return { day: String(t.day).replace(/ \(.*\)$/, ''), kg: Math.round(kg * 10) / 10, pct: weekMax ? (kg / weekMax) * 100 : 0 };
+  });
   const axisColor = isDarkMode ? '#64748b' : '#94a3b8';
   const gridColor = isDarkMode ? '#1e293b' : '#f1f5f9';
   const tooltipStyle = {
@@ -285,7 +346,9 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
       <header className="space-y-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Smart waste bins</h2>          </div>
+            <h2 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">Smart waste bins</h2>
+            <p className={`mt-1 text-sm ${muted}`}>See how full your bins are and what is being thrown away.</p>
+          </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setIsCompanyRegistrationOpen(true)} className={secondaryButton}>
               <Building2 className="h-4 w-4" /> Add partner
@@ -296,46 +359,89 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
           </div>
         </div>
 
-        <nav className="no-scrollbar flex gap-6 overflow-x-auto border-b border-slate-200 dark:border-slate-800">
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              aria-current={activeTab === tab.id ? 'page' : undefined}
-              className={`-mb-px whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
-                activeTab === tab.id
-                  ? 'border-emerald-600 text-slate-900 dark:text-white'
-                  : `border-transparent hover:text-slate-800 dark:hover:text-slate-200 ${muted}`
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <nav className="no-scrollbar inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1 dark:bg-slate-800/60">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-all duration-200 ${
+                  active
+                    ? 'bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-400'
+                    : `hover:text-slate-800 dark:hover:text-slate-200 ${muted}`
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {tab.label}
+              </button>
+            );
+          })}
         </nav>
       </header>
 
       {activeTab === 'overview' && (
         <div className="space-y-8">
 
-          <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-800 dark:bg-slate-800">
-            <Stat label="Measured weight" value={measuredWeightText(foodBin)} note={measuredWeightNote(foodBin)} />
-            <Stat
-              label="Food waste today"
-              value={data.total_food_waste_today_kg != null ? `${data.total_food_waste_today_kg} kg` : 'No data'}
-              note={`Entries logged today (all bins): ${data.logged_entries_today ?? 0}`}
-            />
-            <Stat label="Estimated cost loss" value={data.total_cost_loss_today || 'No data'} note="Logged food × placeholder LKR/kg" />
-            <Stat
-              label="Recycling partners"
-              value={recyclingCompanies.length || data.registered_recycling_company_count}
-              note="Plastic and paper collectors"
-            />
-          </dl>
+          <section className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+            <div className={`flex min-h-[13rem] flex-col justify-between gap-6 rounded-3xl p-7 text-white shadow-sm lg:col-span-2 ${heroTone}`}>
+              <span className="inline-flex w-fit items-center gap-2 text-sm font-medium">
+                <span className={`h-2.5 w-2.5 rounded-full ${waitingForData ? 'bg-white/60' : 'bg-emerald-200'}`} />
+                {sensorLabel}
+              </span>
+              <div>
+                <p className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+                  {attentionBins.length
+                    ? `${attentionBins.length} ${attentionBins.length === 1 ? 'bin needs' : 'bins need'} attention`
+                    : waitingForData
+                      ? 'No problems found'
+                      : 'All bins are OK'}
+                </p>
+                <p className="mt-2 text-base text-white/90">
+                  {attentionBins.length
+                    ? attentionBins.map((b) => b.name.replace(/ Waste Bin$/, '')).join(', ')
+                    : waitingForData
+                      ? 'The food bin sensor has not sent any data yet.'
+                      : 'Nothing is full and nothing needs checking.'}
+                </p>
+              </div>
+            </div>
 
-          <section className="space-y-3">
-            <SectionTitle title="Bins" note="Select a bin to see load cell and ultrasonic readings" />
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:col-span-3">
+              <Stat icon={Scale} label="Measured weight" value={measuredWeightText(foodBin)} note={measuredWeightNote(foodBin)} />
+              <Stat
+                icon={Trash2}
+                accent="bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400"
+                label="Food waste today"
+                value={data.total_food_waste_today_kg != null ? `${data.total_food_waste_today_kg} kg` : 'No data'}
+                note={`${data.logged_entries_today ?? 0} entries logged today`}
+              />
+              <Stat
+                icon={Banknote}
+                accent="bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400"
+                label="Estimated cost loss"
+                value={data.total_cost_loss_today || 'No data'}
+                note="From logged food"
+              />
+              <Stat
+                icon={Recycle}
+                accent="bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400"
+                label="Recycling partners"
+                value={recyclingCompanies.length || data.registered_recycling_company_count}
+                note="Plastic and paper"
+              />
+            </dl>
+          </section>
+
+          <section className="space-y-4">
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Your bins</h3>
+              <p className={`text-sm ${muted}`}>Select a bin for details</p>
+            </div>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {data.compartments.map((comp) => {
                 const tState = getBinTelemetryState(comp);
                 const hasFill = comp.fill_level_percent != null && !tState.noEcho;
@@ -346,37 +452,29 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
                     type="button"
                     key={comp.id}
                     onClick={() => setSelectedCompartment(comp)}
-                    className={`${card} flex flex-col p-5 text-left transition-colors hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:hover:border-slate-700`}
+                    className={`${card} ${lift} flex flex-col gap-5 p-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
                   >
-                    <div className="flex w-full items-start justify-between gap-2">
-                      <span className={heading}>{comp.name}</span>
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="text-base font-semibold text-slate-900 dark:text-white">
+                        {comp.name.replace(/ Waste Bin$/, '')}
+                      </span>
                       <Pill tone={tone.pill}>{tState.statusText}</Pill>
                     </div>
 
-                    <div className="mt-5 flex items-baseline gap-2">
-                      <span className="text-3xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white">
-                        {hasFill ? `${comp.fill_level_percent}%` : '—'}
-                      </span>
-                      <span className={`text-xs ${muted}`}>
-                        {hasFill ? (tState.isStale ? 'full (stale)' : 'full') : tState.fillText}
-                      </span>
-                    </div>
-                    <div className="mt-2 w-full">
-                      <FillBar percent={hasFill ? comp.fill_level_percent : null} tone={tone.bar} />
-                    </div>
-
-                    <div className="mt-5 w-full space-y-2 text-xs">
-                      <Row label={comp.id === 'food' ? 'Measured weight' : 'Current weight'} value={tState.weightText} />
-                      <Row
-                        label="Today"
-                        value={comp.cumulative_waste_today_kg != null ? `${comp.cumulative_waste_today_kg} kg` : 'No data'}
+                    <div className="flex items-center gap-4">
+                      <Ring
+                        percent={hasFill ? comp.fill_level_percent : null}
+                        color={tone.ring}
+                        label={`${comp.name} ${hasFill ? `${comp.fill_level_percent} percent full` : 'has no data'}`}
                       />
-                      <Row label="Updated" value={formatSensorTime(comp.last_sensor_update)} />
-                    </div>
-
-                    <div className="mt-auto flex w-full items-start gap-2 pt-4 text-xs">
-                      <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${tState.dotClass}`} />
-                      <span className={tState.badgeClass}>{tState.badge}</span>
+                      <div className="min-w-0 space-y-1">
+                        <p className={`text-xs ${muted}`}>{comp.id === 'food' ? 'Measured weight' : 'Weight'}</p>
+                        <p className="truncate text-lg font-semibold tabular-nums text-slate-900 dark:text-white">{tState.weightText}</p>
+                        <p className={`flex items-center gap-1.5 text-xs ${muted}`}>
+                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tState.dotClass}`} />
+                          {tState.badge}
+                        </p>
+                      </div>
                     </div>
                   </button>
                 );
@@ -384,14 +482,47 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
             </div>
           </section>
 
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            <button type="button" onClick={() => setActiveTab('recognition')} className={linkButton}>
-              Scan a food waste photo <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-            <button type="button" onClick={() => setActiveTab('analytics')} className={linkButton}>
-              View waste trends <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div className={`${card} flex flex-col justify-center gap-8 p-6`}>
+              <div className="flex items-start gap-4">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-white">
+                  <ScanLine className="h-6 w-6" />
+                </span>
+                <div>
+                  <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Scan food waste</h3>
+                  <p className={`mt-1 text-sm ${muted}`}>Take or upload a photo of the bin and see what is in it.</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <button type="button" onClick={() => setActiveTab('recognition')} className={primaryButton}>
+                  Open food scanner <ArrowRight className="h-4 w-4" />
+                </button>
+                <button type="button" onClick={() => setActiveTab('analytics')} className={secondaryButton}>
+                  See trends
+                </button>
+              </div>
+            </div>
+
+            <div className={`${card} space-y-4 p-6`}>
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Last 7 days</h3>
+                <p className={`text-sm ${muted}`}>Food waste in kg</p>
+              </div>
+              <div className="flex h-44 items-end gap-3">
+                {weekDays.map((d, i) => (
+                  <div key={`${d.day}-${i}`} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
+                    <span className="text-xs font-semibold tabular-nums text-slate-900 dark:text-white">{d.kg}</span>
+                    <div
+                      className={`w-full rounded-t-lg transition-all duration-500 ${i === weekDays.length - 1 ? 'bg-emerald-600' : 'bg-emerald-200 dark:bg-emerald-900'}`}
+                      style={{ height: `${Math.max(d.pct, 3)}%` }}
+                    />
+                    <span className={`text-[11px] ${muted}`}>{d.day}</span>
+                  </div>
+                ))}
+              </div>
+              {weekMax === 0 && <p className={`text-sm ${muted}`}>No food waste logged yet. Use “Log waste” to add an entry.</p>}
+            </div>
+          </section>
         </div>
       )}
 
@@ -468,15 +599,10 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
                   </li>
                 ))}
               </ul>
-              <p className={`mt-3 text-xs leading-relaxed ${muted}`}>
-                These categories come from entries saved with “Log waste”. The YOLO detector recognises only the
-                classes of the loaded model (see the Food scanner tab): Pilot v2 knows rice, kottu, noodles, chicken
-                and the mango classes; Pilot v3 swaps noodles and chicken for whole bananas and banana peels; Pilot v4 keeps only rice, whole mango, whole banana and banana peels.
-              </p>
             </div>
 
             <div className={`${card} p-5 lg:col-span-5`}>
-              <SectionTitle title="Waste reduction scenarios" note="Examples only — not calculated from your entries" />
+              <SectionTitle title="Ideas to reduce waste" note="General examples, not based on your entries" />
               <ol className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
                 {data.waste_reduction_recommendations.map((rec, i) => (
                   <li key={i} className="flex gap-3 py-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
@@ -485,9 +611,6 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
                   </li>
                 ))}
               </ol>
-              <p className={`mt-3 text-xs leading-relaxed ${muted}`}>
-                Simulated recommendations, not verified live AI feedback until a full restaurant deployment is validated.
-              </p>
             </div>
           </div>
         </div>
@@ -512,7 +635,7 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
                   <Row label="Alert threshold" value={`${data.full_bin_threshold_percent}%`} />
                   <Row
                     label="Connection"
-                    value={bin.connection_status || (bin.status !== 'Not connected' ? 'Demo data — hardware connection not verified' : 'Not connected')}
+                    value={bin.status !== 'Not connected' ? 'Demo data' : 'Not connected'}
                   />
                 </div>
                 <button type="button" onClick={() => setSelectedCompartment(bin)} className={linkButton}>
@@ -524,8 +647,7 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
 
           <p className={`flex items-start gap-2 text-xs ${muted}`}>
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Quotation emails are suspended during prototype testing. Alerts are logged internally and are not marked as
-            sent without a verified delivery result.
+            Quotation emails are paused in this prototype. Alerts are only logged.
           </p>
 
           <div className={`${card} overflow-hidden`}>

@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/waste", tags=["Component 4: AI Food Waste Recogn
 
 @router.get("/ai/status")
 def get_ai_model_status():
-    """Retrieve operational status, weights existence, and canonical classes for YOLO AI module."""
+    """Retrieve operational status, weights existence, and canonical classes for the food scanner."""
     return food_detection_service.get_model_status()
 
 
@@ -36,7 +36,7 @@ async def classify_food_waste_image(
     imgsz: int = Query(640, ge=320, le=1280, description="Inference image resolution")
 ):
     """
-    Accepts an RGB image upload, executes YOLO multi-object detection,
+    Accepts an RGB image upload, detects food items,
     and returns detected food waste classes with bounding boxes and confidence scores.
     """
     if file is None:
