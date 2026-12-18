@@ -30,6 +30,29 @@ CANONICAL_CLASSES: Dict[int, str] = {
     6: "mango_peel"
 }
 
+# Pilot v3: noodles and chicken dropped for now, banana classes added. IDs are re-numbered,
+# so never assume a fixed ID -> name map; always read names from the loaded model.
+PILOT_V3_CLASSES: Dict[int, str] = {
+    0: "rice",
+    1: "kottu",
+    2: "whole_mango",
+    3: "mango_flesh",
+    4: "mango_peel",
+    5: "whole_banana",
+    6: "banana_peels",
+}
+
+# Pilot v4: kottu, mango_flesh and mango_peel dropped for now (not enough data).
+PILOT_V4_CLASSES: Dict[int, str] = {
+    0: "rice",
+    1: "whole_mango",
+    2: "whole_banana",
+    3: "banana_peels",
+}
+
+# Class maps a loaded checkpoint is allowed to have (exact match required).
+SUPPORTED_CLASS_MAPS = (CANONICAL_CLASSES, PILOT_V3_CLASSES, PILOT_V4_CLASSES)
+
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
 
@@ -88,7 +111,7 @@ class FoodDetectionService:
             status_label = "Not Loaded"
 
         return {
-            "model_version": "food-waste-yolo-pilot-v2" if is_v2 else self._model_version,
+            "model_version": self._model_version_for(weights_path),
             "weights_filename": weights_path.name,
             "weights_path": str(weights_path),
             "weights_exist": weights_path.exists(),
@@ -99,7 +122,24 @@ class FoodDetectionService:
             "model_names": model_names or CANONICAL_CLASSES,
             "classes": model_names or CANONICAL_CLASSES,
             "num_classes": len(model_names or CANONICAL_CLASSES),
-            "provenance": {
+            "provenance": self._provenance_for(weights_path, is_v2),
+        }
+
+    @staticmethod
+    def _model_version_for(weights_path: Path) -> str:
+        """e.g. food-waste-yolo-pilot-v3_best.pt -> food-waste-yolo-pilot-v3"""
+        stem = weights_path.stem
+        return stem[:-5] if stem.endswith("_best") else stem
+
+    @staticmethod
+    def _provenance_for(weights_path: Path, is_v2: bool) -> Dict[str, Any]:
+        """Provenance block. Pilot v2 numbers are only ever attached to the v2 checkpoint.
+
+        Any other checkpoint reads its own metrics from a sidecar file next to the
+        weights (<weights>.metrics.json, written by the evaluation step). If that file
+        is missing, no metrics are reported rather than reusing v2's numbers."""
+        if is_v2:
+            return {
                 "checkpoint": "food-waste-yolo-pilot-v2_best.pt",
                 "clean_approved_images": 127,
                 "dataset_config": "backend/ai/datasets/food_waste_pilot_v2/data.yaml",
@@ -109,6 +149,18 @@ class FoodDetectionService:
                 "test_mAP50": 0.7158,
                 "unassessed_classes": ["chicken", "mango_peel"]
             }
+        sidecar = weights_path.with_suffix(".metrics.json")
+        if sidecar.exists():
+            try:
+                data = json.loads(sidecar.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    data.setdefault("checkpoint", weights_path.name)
+                    return data
+            except (OSError, ValueError):
+                pass
+        return {
+            "checkpoint": weights_path.name,
+            "note": "No evaluation metrics file found next to these weights; metrics not reported.",
         }
 
     def _is_cuda_active(self) -> bool:
@@ -148,10 +200,11 @@ class FoodDetectionService:
 
                 # Verify class IDs and names match Pilot v2 / data.yaml
                 names = getattr(loaded_model, "names", {})
-                expected_classes = {0: "rice", 1: "kottu", 2: "noodles", 3: "chicken", 4: "whole_mango", 5: "mango_flesh", 6: "mango_peel"}
-                if not isinstance(names, dict) or names != expected_classes:
+                if not isinstance(names, dict) or dict(names) not in SUPPORTED_CLASS_MAPS:
                     raise RuntimeError(
-                        f"Loaded model classes {names} do not match the expected 7 Pilot v2 classes: {expected_classes}"
+                        f"Loaded model classes {names} match neither the Pilot v2 classes "
+                        f"{CANONICAL_CLASSES}, the Pilot v3 classes {PILOT_V3_CLASSES} "
+                        f"nor the Pilot v4 classes {PILOT_V4_CLASSES}"
                     )
 
                 self._model = loaded_model
@@ -247,7 +300,7 @@ class FoodDetectionService:
 
         return {
             "success": True,
-            "model_version": self._model_version,
+            "model_version": self._model_version_for(self._model_path) if self._model_path else self._model_version,
             "detections": detections,
             "inference_time_ms": round(t_elapsed_ms, 2),
             "total_detected": len(detections),

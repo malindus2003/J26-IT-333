@@ -22,6 +22,9 @@ import {
 
 // Verified against Pilot v2 metadata (data.yaml & model.names):
 // 0: rice, 1: kottu, 2: noodles, 3: chicken, 4: whole_mango, 5: mango_flesh, 6: mango_peel
+// whole_banana / banana_peels (listed with IDs 7-8 here only as label lookups) exist only
+// in the Pilot v3 model, whose IDs are re-numbered. The live class list, with the real
+// IDs, comes from /api/waste/ai/status and is matched to these labels by name.
 export const SUPPORTED_CLASSES = [
   { id: 0, name: 'rice', label: 'Rice', color: 'border-slate-200 text-slate-600 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' },
   { id: 1, name: 'kottu', label: 'Kottu', color: 'border-slate-200 text-slate-600 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' },
@@ -30,6 +33,8 @@ export const SUPPORTED_CLASSES = [
   { id: 4, name: 'whole_mango', label: 'Whole Mango', color: 'border-slate-200 text-slate-600 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' },
   { id: 5, name: 'mango_flesh', label: 'Mango Flesh', color: 'border-slate-200 text-slate-600 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' },
   { id: 6, name: 'mango_peel', label: 'Mango Peel', color: 'border-slate-200 text-slate-600 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300', unassessedNote: true },
+  { id: 7, name: 'whole_banana', label: 'Whole Banana', color: 'border-slate-200 text-slate-600 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' },
+  { id: 8, name: 'banana_peels', label: 'Banana Peels', color: 'border-slate-200 text-slate-600 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' },
 ];
 
 export default function FoodWasteRecognition({ isDarkMode }) {
@@ -59,6 +64,19 @@ export default function FoodWasteRecognition({ isDarkMode }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const [displayedImgSize, setDisplayedImgSize] = useState({ width: 0, height: 0 });
+
+  // Classes of the LOADED model, with the model's own IDs (IDs differ between versions).
+  // Falls back to the 7 Pilot v2 classes while the backend status is unavailable.
+  const activeClasses = modelStatus?.classes
+    ? Object.entries(modelStatus.classes).map(([id, name]) => {
+        const known = SUPPORTED_CLASSES.find((c) => c.name === name);
+        return {
+          id: parseInt(id, 10),
+          name,
+          label: known?.label || name.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
+        };
+      })
+    : SUPPORTED_CLASSES.filter((c) => c.id <= 6);
 
   useEffect(() => {
     fetchModelStatus();
@@ -230,7 +248,7 @@ export default function FoodWasteRecognition({ isDarkMode }) {
     setSavingCorrectionIdx(idx);
     try {
       const isUnsupported = correctedClass === 'unsupported';
-      const classObj = SUPPORTED_CLASSES.find((c) => c.name === correctedClass);
+      const classObj = activeClasses.find((c) => c.name === correctedClass);
 
       await axios.post('http://localhost:8000/api/waste/corrections', {
         original_class_id: det.class_id,
@@ -298,7 +316,7 @@ export default function FoodWasteRecognition({ isDarkMode }) {
               AI Food Waste Optical Recognition Subsystem
             </h3>
             <span className="text-[11px] px-2 py-0.5 rounded font-mono font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-              YOLOv8 7-Class Model
+              YOLOv8 {activeClasses.length}-Class Model
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
@@ -339,23 +357,26 @@ export default function FoodWasteRecognition({ isDarkMode }) {
             Recognized Canonical Classes (Derived from Model Metadata):
           </span>
           <span className="text-[10px] text-slate-400 font-medium">
-            (7 Active Pilot Classes)
+            ({modelStatus?.classes ? Object.keys(modelStatus.classes).length : 7} Active Classes)
           </span>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {(modelStatus?.classes
             ? Object.entries(modelStatus.classes).map(([id, name]) => {
                 const numId = parseInt(id, 10);
-                const matching = SUPPORTED_CLASSES.find((c) => c.name === name || c.id === numId);
+                // Match by NAME only: class IDs differ between model versions (v3 re-numbers them).
+                const matching = SUPPORTED_CLASSES.find((c) => c.name === name);
                 return {
                   id: numId,
                   name: name,
                   label: matching?.label || name.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
                   color: matching?.color || 'border-slate-200 text-slate-600 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300',
-                  unassessedNote: name === 'chicken' || name === 'mango_peel',
+                  unassessedNote: modelStatus.provenance?.unassessed_classes
+                    ? modelStatus.provenance.unassessed_classes.includes(name)
+                    : name === 'chicken' || name === 'mango_peel',
                 };
               })
-            : SUPPORTED_CLASSES
+            : SUPPORTED_CLASSES.filter((c) => c.id <= 6) // backend offline: show only the 7 pilot classes
           ).map((cls) => (
             <span
               key={cls.id}
@@ -372,7 +393,9 @@ export default function FoodWasteRecognition({ isDarkMode }) {
       <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 dark:bg-amber-950/20 dark:border-amber-500/30 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
         <Info className="h-4 w-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
         <span className="font-medium">
-          Prototype model. Chicken and mango peel lack independent validation/test coverage.
+          {modelStatus?.is_pilot_v2 !== false
+            ? 'Prototype model. Chicken and mango peel lack independent validation/test coverage.'
+            : `Prototype model${modelStatus?.provenance?.test_mAP50 != null ? ` (test mAP50 ${(modelStatus.provenance.test_mAP50 * 100).toFixed(1)}%, small test set)` : ''}. Trained mostly on web/stock and cafeteria images, not yet validated on real bin-camera photos.`}
         </span>
       </div>
 
@@ -403,7 +426,9 @@ export default function FoodWasteRecognition({ isDarkMode }) {
           <div className="pt-1">
             <span className="font-semibold text-slate-700 dark:text-slate-200">Sequence Leakage Isolation Protocol:</span>
             <p className="mt-0.5 leading-relaxed text-slate-500 dark:text-slate-400 text-[10px]">
-              Chicken and Mango Peel cafeteria/garden burst sequences were grouped 100% into Train to eliminate cross-split sequence visual leakage. Clean Pilot v2 excludes the 3 unapproved non-mango images, deleted peel image, and paused bread images.
+              {modelStatus?.is_pilot_v2 !== false
+                ? 'Chicken and Mango Peel cafeteria/garden burst sequences were grouped 100% into Train to eliminate cross-split sequence visual leakage. Clean Pilot v2 excludes the 3 unapproved non-mango images, deleted peel image, and paused bread images.'
+                : 'Externally sourced rice, mango and banana images were de-duplicated and grouped by perceptual-hash scene cluster, so every cluster stays in a single split (no near-duplicate train/test leakage). Banana whole-fruit boxes are machine-generated and were visually reviewed.'}
             </p>
           </div>
         </div>
@@ -692,7 +717,7 @@ export default function FoodWasteRecognition({ isDarkMode }) {
                               defaultValue=""
                             >
                               <option value="" disabled>Change Class...</option>
-                              {SUPPORTED_CLASSES.filter(c => c.name !== det.class_name).map(c => (
+                              {activeClasses.filter(c => c.name !== det.class_name).map(c => (
                                 <option key={c.id} value={c.name}>{c.label}</option>
                               ))}
                               <option value="unsupported">Other / Unsupported</option>

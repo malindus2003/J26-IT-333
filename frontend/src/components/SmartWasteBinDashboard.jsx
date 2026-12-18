@@ -469,8 +469,9 @@ export default function SmartWasteBinDashboard({ isDarkMode }) {
                 ))}
               </ul>
               <p className={`mt-3 text-xs leading-relaxed ${muted}`}>
-                These categories come from entries saved with “Log waste”. The 7-class YOLO detector recognises only plated rice,
-                kottu, noodles, chicken, whole mango, mango flesh and mango peel.
+                These categories come from entries saved with “Log waste”. The YOLO detector recognises only the
+                classes of the loaded model (see the Food scanner tab): Pilot v2 knows rice, kottu, noodles, chicken
+                and the mango classes; Pilot v3 swaps noodles and chicken for whole bananas and banana peels; Pilot v4 keeps only rice, whole mango, whole banana and banana peels.
               </p>
             </div>
 

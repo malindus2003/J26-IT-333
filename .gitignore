@@ -85,4 +85,12 @@ backend/ai/results/**/predictions.json
 backend/ai/results/manual_corrections.json
 backend/ai/results/*.zip
 backend/ai/scripts/roboflow_images_detailed.json
+backend/ai/banana_classifier/banana_data.zip
+backend/ai/datasets/food_waste_pilot_v*/images/
+backend/ai/datasets/food_waste_pilot_v*/labels/
+backend/ai/datasets/food_waste_pilot_v*/_preview/
+backend/ai/datasets/mango_sources/
+backend/ai/datasets/rice_source/
+backend/ai/datasets/voxel51_food_waste/
+backend/ai/banana_classifier/out/banana_model_data.h
 esp32/**/local_credentials.h

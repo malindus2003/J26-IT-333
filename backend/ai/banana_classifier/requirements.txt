@@ -1,0 +1,9 @@
+tensorflow>=2.15
+numpy
+matplotlib
+pillow
+imagehash
+icrawler
+roboflow
+pyyaml
+kaggle
