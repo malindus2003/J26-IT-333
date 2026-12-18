@@ -1,0 +1,31 @@
+emp_id,name,historical_tickets,hist_productivity,hist_on_time,hist_quality,hist_reliability,period_days
+EMP01,Chef Kamal (Head Chef),184,94.2,93.5,97.8,98.4,30
+EMP02,Chef Nimal (Senior Sous Chef),172,91.8,90.7,96.5,97.1,30
+EMP03,Chef Ruwan (Float Specialist),168,90.4,89.3,95.2,96.4,30
+EMP04,Chef Samantha (Lead Grill Master),156,88.5,87.2,94.9,95.5,30
+EMP05,Chef Amara (Italian Lead),148,87.1,86.5,94.6,95.3,30
+EMP06,Chef Priyantha (Pantry In-Charge),142,85.8,88.0,95.1,94.4,30
+EMP07,Chef Sunil (Fast Food Lead),150,86.4,85.3,92.7,94.0,30
+EMP08,Chef Kasun (CDP - Hot Line),144,87.9,85.4,93.1,93.8,30
+EMP09,Chef Dilshan (CDP - Grill),136,84.6,83.8,92.6,92.6,30
+EMP10,Chef Dinesh (Float - Senior),152,88.2,87.5,94.1,95.4,30
+EMP11,Chef Chaminda (Demi CDP),128,82.4,80.5,91.4,92.2,30
+EMP12,Chef Roshan (Demi CDP),124,81.9,81.5,90.3,91.9,30
+EMP13,Chef Anura (Salad Specialist),118,80.5,83.1,93.2,91.5,30
+EMP14,Chef Nuwan (Pizza Baker),132,84.1,82.6,92.4,93.2,30
+EMP15,Chef Kelum (Fryer Tech),126,82.8,81.0,90.5,91.3,30
+EMP16,Chef Mahesh (Commis I),112,78.6,76.8,89.3,90.2,30
+EMP17,Chef Lahiru (Commis I),108,77.9,76.9,88.9,89.8,30
+EMP18,Chef Danushka (Commis I),104,78.2,78.8,90.4,90.4,30
+EMP19,Chef Isuru (Commis I),110,79.1,77.3,89.1,89.1,30
+EMP20,Chef Tharindu (Commis II),96,75.4,74.0,87.5,88.5,30
+EMP21,Chef Kavinda (Commis II),92,74.8,72.8,87.0,88.0,30
+EMP22,Chef Sandun (Commis II),88,73.5,75.0,88.6,87.5,30
+EMP23,Chef Chathura (Commis II),94,74.2,73.4,87.2,87.2,30
+EMP24,Chef Ravindu (Float - Junior),106,79.5,78.3,89.6,90.6,30
+EMP25,Chef Malith (Commis III),82,71.4,69.5,85.4,86.6,30
+EMP26,Trainee Oshada,64,66.2,64.1,82.8,84.4,30
+EMP27,Trainee Bimsara,58,64.5,62.1,81.0,82.8,30
+EMP28,Trainee Janith,62,67.8,66.1,83.9,85.5,30
+EMP29,Trainee Sachith,60,65.3,63.3,81.7,83.3,30
+EMP30,Trainee Kaveen,54,62.4,60.2,79.6,81.5,30

@@ -3,6 +3,12 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
   body {
     /* Harmonious Soft Sage-Slate Canvas */
     @apply bg-[#f4f7f5] text-slate-900 min-h-screen overflow-x-hidden transition-colors duration-200 antialiased;
@@ -172,6 +178,17 @@
 
 .animate-shimmer {
   animation: shimmer 2.5s infinite;
+}
+
+/* Hide default browser spinners on styled numeric inputs while keeping keyboard arrow support */
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.no-spinner {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 /* Accessibility: Respect prefers-reduced-motion */

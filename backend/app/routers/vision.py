@@ -55,6 +55,7 @@ class ESP32CaptureRequest(BaseModel):
     camera_url: str = "http://172.20.10.2/capture"
     category: Optional[str] = "Fruits"
     container_id: Optional[str] = "Container #C-101"
+    expected_produce: Optional[str] = None
 
 def _format_vision_response(results: Dict[str, Any], category: str) -> Dict[str, Any]:
     return {
@@ -68,13 +69,16 @@ def _format_vision_response(results: Dict[str, Any], category: str) -> Dict[str,
         # Decoupled Core Fields
         "species_identity": results.get("species_identity", results.get("identified_produce", "Produce")),
         "identified_produce": results.get("identified_produce", "Produce"),
+        "produce_full_name": results.get("produce_full_name", results.get("identified_produce", "Produce")),
+        "produce_display_name": results.get("produce_display_name", results.get("identified_produce", "Produce")),
+        "detected_objects": results.get("detected_objects", []),
         "is_supported_produce": results.get("is_supported_produce", True),
         "produce_confidence": results.get("produce_confidence", 85.0),
         "alternative_predictions": results.get("alternative_predictions", []),
         "species_probabilities": results.get("species_probabilities", {}),
 
         "ripeness_classification": results.get("ripeness_classification", "Ripe / Optimal"),
-        "ripeness_stage": results.get("ripeness_stage", "Ripe / Optimal (Grade B)"),
+        "ripeness_stage": results.get("ripeness_stage", "Ripe / Optimal"),
         "is_uncertain": results.get("is_uncertain", False),
         "stage_probabilities": results.get("stage_probabilities", {}),
         "ripeness_percent": results.get("ripeness_percent", 50.0),
@@ -87,6 +91,8 @@ def _format_vision_response(results: Dict[str, Any], category: str) -> Dict[str,
 
         "defect_types": results.get("defect_types", ["None"]),
         "detected_defects": results.get("detected_defects", []),
+        "physical_changes": results.get("physical_changes", []),
+        "condition_signals": results.get("condition_signals", {}),
         "defect_surface_area_percent": results.get("defect_surface_area_percent", 0.0),
         "mould_detected": results.get("mould_detected", False),
         "mould_confidence": results.get("mould_confidence", 0.0),
@@ -167,6 +173,32 @@ async def inspect_food_image(
     }
     _save_to_inspection_history(history_entry)
 
+    # Sync to physical ESP32 OLED display state
+    try:
+        from ..services.oled_service import oled_service
+        oled_service.update_from_vision_result(
+            produce_name=response_data.get("identified_produce", "Produce"),
+            visual_score=response_data.get("visual_spoilage_score", 20.0),
+            risk_level=response_data.get("risk_level", "Low"),
+            mould_detected=response_data.get("mould_detected", False),
+            rsl_hours=response_data.get("remaining_shelf_life_hours", 72.0),
+            source="Manual Upload"
+        )
+    except Exception as e:
+        print(f"[VisionRouter] Warning updating OLED state: {e}")
+
+    try:
+        from .inventory import update_inventory_from_inspection
+        update_inventory_from_inspection(
+            response_data.get("identified_produce"),
+            response_data.get("spoilage_probability", 0.0),
+            response_data.get("remaining_shelf_life_hours", 72.0),
+            response_data.get("risk_level", "Low"),
+            response_data.get("action_recommendation")
+        )
+    except Exception:
+        pass
+
     return response_data
 
 @router.post("/esp32/capture")
@@ -185,7 +217,7 @@ async def capture_from_esp32_camera(payload: ESP32CaptureRequest):
             clean_url,
             headers={"User-Agent": "GreenPulse-Smart-Restaurant-Server/2.2"}
         )
-        with urllib.request.urlopen(req, timeout=7.0) as resp:
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
             image_bytes = resp.read()
             if not image_bytes or len(image_bytes) < 100:
                 raise HTTPException(status_code=502, detail="Empty frame received from ESP32-CAM module")
@@ -202,8 +234,12 @@ async def capture_from_esp32_camera(payload: ESP32CaptureRequest):
             detail=f"Failed to fetch frame from ESP32-CAM ({clean_url}): {str(e)}"
         )
 
-    results = vision_engine.analyze_image(image_bytes, category=payload.category)
-    b64_str = base64.b64encode(image_bytes).decode("utf-8")
+    results = vision_engine.analyze_image(
+        image_bytes,
+        category=payload.category,
+        expected_produce=payload.expected_produce
+    )
+    b64_str = results.get("enhanced_image_base64") or base64.b64encode(image_bytes).decode("utf-8")
     data_url = f"data:image/jpeg;base64,{b64_str}"
 
     response_data = _format_vision_response(results, payload.category)
@@ -212,6 +248,20 @@ async def capture_from_esp32_camera(payload: ESP32CaptureRequest):
     response_data["camera_url"] = clean_url
     response_data["container_id"] = payload.container_id
     response_data["captured_at"] = datetime.now().isoformat()
+
+    # Sync to physical ESP32 OLED display state
+    try:
+        from ..services.oled_service import oled_service
+        oled_service.update_from_vision_result(
+            produce_name=response_data.get("identified_produce", "Produce"),
+            visual_score=response_data.get("visual_spoilage_score", 20.0),
+            risk_level=response_data.get("risk_level", "Low"),
+            mould_detected=response_data.get("mould_detected", False),
+            rsl_hours=response_data.get("remaining_shelf_life_hours", 72.0),
+            source="ESP32-CAM"
+        )
+    except Exception as e:
+        print(f"[VisionRouter] Warning updating OLED state: {e}")
 
     latest_esp32_scan.update({
         "status": "success",

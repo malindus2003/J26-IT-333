@@ -12,6 +12,56 @@ import {
   Tooltip, CartesianGrid, Legend, AreaChart, Area, Cell, PieChart as RechartsPie, Pie
 } from 'recharts';
 import axios from 'axios';
+import { MAIN_MENU_CATEGORIES, mapToMainMenuCategory } from '../data/menuCategories';
+
+const MEAL_SHIFT_OPTIONS = [
+  { value: 'Breakfast', label: 'Breakfast Service (07:00 - 10:30)' },
+  { value: 'Lunch', label: 'Lunch Service (11:30 - 15:00)' },
+  { value: 'Dinner', label: 'Dinner Service (18:30 - 22:30)' },
+  { value: 'Full Day', label: 'Full Day (All Shifts)' }
+];
+
+const buildFallback7DayContext = () => {
+  const days = [];
+  const now = new Date();
+  const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const shortDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(now);
+    dt.setDate(now.getDate() + i);
+    const yyyy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    const dStr = `${yyyy}-${mm}-${dd}`;
+    const dayName = weekdayNames[dt.getDay()];
+    const suffix = i === 0 ? ' (Today)' : i === 1 ? ' (Tomorrow)' : '';
+    days.push({
+      date: dStr,
+      label: `${shortDays[dt.getDay()]}, ${dd} ${shortMonths[dt.getMonth()]}${suffix}`,
+      day_of_week: dayName,
+      is_weekend: [0, 5, 6].includes(dt.getDay()),
+      weather_condition: 'Partly Cloudy & Pleasant',
+      weather_code: 2,
+      temperature_c: 27.5,
+      temperature_max: 30.0,
+      temperature_min: 25.0,
+      rainfall_mm: 0.0,
+      is_live_weather: false,
+      is_holiday: false,
+      is_poya: false,
+      holiday_name: null,
+      special_event: null,
+      is_salary_period: dt.getDate() >= 25 || dt.getDate() <= 2,
+      confirmed_reservations_count: 0,
+      confirmed_reservations_pax: 0,
+      recommended_discount_pct: 0,
+      branch_city: 'Trincomalee'
+    });
+  }
+  return days;
+};
 
 export default function DemandForecastingDashboard({ isDarkMode, currentRole = 'admin' }) {
   const [data, setData] = useState(null);
@@ -48,20 +98,42 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
   // Multi-Horizon Planning (today | tomorrow | day_after)
   const [selectedHorizon, setSelectedHorizon] = useState('today');
 
-  // Simulation State
-  const [simWeather, setSimWeather] = useState('Thunderstorm Monsoon');
-  const [simTemp, setSimTemp] = useState(24);
-  const [simReservations, setSimReservations] = useState(75);
-  const [simHoliday, setSimHoliday] = useState(true);
-  const [simPromo, setSimPromo] = useState(15);
-  const [simDay, setSimDay] = useState('Friday');
+  // Simulation State (Date-Driven 7-Day Real Context + Controllable Levers)
+  const [simContextDays, setSimContextDays] = useState(() => buildFallback7DayContext());
+  const [simContextLoading, setSimContextLoading] = useState(false);
+  const [simDate, setSimDate] = useState(() => buildFallback7DayContext()[0].date);
+  const [simReservations, setSimReservations] = useState('40');
+  const [simPromo, setSimPromo] = useState('10');
   const [simShift, setSimShift] = useState('Dinner');
+  const [simErrors, setSimErrors] = useState({ reservations: '', promo: '' });
+  const [simRequestError, setSimRequestError] = useState('');
   const [simResult, setSimResult] = useState(null);
+  const [simSelectedCategory, setSimSelectedCategory] = useState('All');
   const [simulating, setSimulating] = useState(false);
+  const simReservationsInputRef = useRef(null);
+  const simPromoInputRef = useRef(null);
 
   useEffect(() => {
     fetchDemandData();
+    fetchSimulatorContext();
   }, []);
+
+  const fetchSimulatorContext = async () => {
+    try {
+      setSimContextLoading(true);
+      const res = await axios.get("http://localhost:8000/api/demand/simulator-context");
+      if (res.data?.days && res.data.days.length > 0) {
+        setSimContextDays(res.data.days);
+        const firstDay = res.data.days[0];
+        setSimDate(firstDay.date);
+        setSimReservations(String(firstDay.confirmed_reservations_pax ?? 0));
+      }
+    } catch (err) {
+      console.error("Failed to load 7-day simulator context, using fallback:", err);
+    } finally {
+      setSimContextLoading(false);
+    }
+  };
 
   const fetchDemandData = async () => {
     try {
@@ -264,24 +336,121 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
     }
   };
 
-  const handleRunSimulation = async () => {
+  const validateSimReservations = (rawValue) => {
+    const trimmed = String(rawValue ?? '').trim();
+    if (trimmed === '') {
+      return 'Enter a reservation quantity between 0 and 500 guests.';
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0 || num > 500) {
+      return 'Enter a whole number between 0 and 500 guests.';
+    }
+    return '';
+  };
+
+  const validateSimPromo = (rawValue) => {
+    const trimmed = String(rawValue ?? '').trim();
+    if (trimmed === '') {
+      return 'Enter a discount percentage between 0% and 100%.';
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      return 'Enter a discount percentage between 0% and 100%.';
+    }
+    return '';
+  };
+
+  const selectedSimDayContext = simContextDays.find(d => d.date === simDate) || simContextDays[0];
+
+  const handleSimDateChange = (newDate) => {
+    setSimDate(newDate);
+    const matched = simContextDays.find(d => d.date === newDate);
+    if (matched) {
+      setSimReservations(String(matched.confirmed_reservations_pax ?? 0));
+    }
+    setSimErrors({ reservations: '', promo: '' });
+    setSimRequestError('');
+    setSimResult(null);
+    setSimSelectedCategory('All');
+  };
+
+  const handleSimReservationsInputChange = (rawValue) => {
+    setSimReservations(rawValue);
+    if (simErrors.reservations && !validateSimReservations(rawValue)) {
+      setSimErrors(prev => ({ ...prev, reservations: '' }));
+    }
+  };
+
+  const handleSimPromoInputChange = (rawValue) => {
+    setSimPromo(rawValue);
+    if (simErrors.promo && !validateSimPromo(rawValue)) {
+      setSimErrors(prev => ({ ...prev, promo: '' }));
+    }
+  };
+
+  const handleResetSimulation = () => {
+    const firstDay = simContextDays[0];
+    if (firstDay) {
+      setSimDate(firstDay.date);
+      setSimReservations(String(firstDay.confirmed_reservations_pax ?? 0));
+    } else {
+      setSimReservations('0');
+    }
+    setSimPromo('10');
+    setSimShift('Dinner');
+    setSimErrors({ reservations: '', promo: '' });
+    setSimRequestError('');
+    setSimResult(null);
+    setSimSelectedCategory('All');
+  };
+
+  const executeSimulationRequest = async (overridePromo = null) => {
+    const promoRaw = overridePromo !== null ? String(overridePromo) : simPromo;
+    const reservationsError = validateSimReservations(simReservations);
+    const promoError = validateSimPromo(promoRaw);
+    if (reservationsError || promoError) {
+      setSimErrors({ reservations: reservationsError, promo: promoError });
+      if (reservationsError && simReservationsInputRef.current) {
+        simReservationsInputRef.current.focus();
+      } else if (promoError && simPromoInputRef.current) {
+        simPromoInputRef.current.focus();
+      }
+      return;
+    }
+
+    if (overridePromo !== null) {
+      setSimPromo(String(overridePromo));
+    }
+    setSimErrors({ reservations: '', promo: '' });
+    setSimRequestError('');
+
+    const dayCtx = selectedSimDayContext;
     try {
       setSimulating(true);
       const res = await axios.post("http://localhost:8000/api/demand/simulate", {
-        weather_condition: simWeather,
-        temperature_c: simTemp,
-        reservations_count: simReservations,
-        is_holiday: simHoliday,
-        active_promo_pct: simPromo,
-        day_of_week: simDay,
+        target_date: dayCtx?.date || simDate,
+        weather_condition: dayCtx?.weather_condition || 'Partly Cloudy & Pleasant',
+        temperature_c: dayCtx?.temperature_c ?? 27.0,
+        reservations_count: Number(simReservations),
+        is_holiday: Boolean(dayCtx?.is_holiday),
+        active_promo_pct: Number(promoRaw),
+        day_of_week: dayCtx?.day_of_week || 'Friday',
         meal_shift: simShift
       });
       setSimResult(res.data);
     } catch (err) {
       console.error("Simulation failed:", err);
+      setSimRequestError("Unable to run scenario simulation right now. Please check that the backend server is running and try again.");
     } finally {
       setSimulating(false);
     }
+  };
+
+  const handleRunSimulation = async (e) => {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+    await executeSimulationRequest();
   };
 
   if (loading || !data) {
@@ -336,14 +505,54 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
     promo_impact: data.contextual_factors?.promo_impact,
     has_active_promo: data.contextual_factors?.has_active_promo
   };
-  const activeCategoryBreakdown = currentHorizonData.category_breakdown || data.category_breakdown || [];
+  const rawCategoryBreakdown = currentHorizonData.category_breakdown || data.category_breakdown || [];
+  const activeCategoryBreakdown = (() => {
+    const totals = new Map();
+    if (activeItems && activeItems.length > 0) {
+      activeItems
+        .filter(it => it.status !== 'Unavailable')
+        .forEach(it => {
+          const stdCat = mapToMainMenuCategory(it.category, it.name);
+          totals.set(stdCat, (totals.get(stdCat) || 0) + (Number(it.predicted_demand_today) || 0));
+        });
+    } else {
+      rawCategoryBreakdown.forEach(entry => {
+        const stdCat = mapToMainMenuCategory(entry.category);
+        totals.set(stdCat, (totals.get(stdCat) || 0) + (Number(entry.projected_orders) || 0));
+      });
+    }
+    const grandTotal = Array.from(totals.values()).reduce((sum, val) => sum + val, 0) || 1;
+    return MAIN_MENU_CATEGORIES
+      .filter(cat => (totals.get(cat) || 0) > 0)
+      .map(cat => {
+        const orders = totals.get(cat) || 0;
+        return {
+          category: cat,
+          projected_orders: orders,
+          share_pct: Number(((orders / grandTotal) * 100).toFixed(1))
+        };
+      })
+      .sort((a, b) => b.projected_orders - a.projected_orders);
+  })();
 
-  const categories = ['All', ...new Set(activeItems.map(i => i.category))];
+  const categories = ['All', ...MAIN_MENU_CATEGORIES];
   const filteredItems = activeItems.filter(item => {
-    const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
-    const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) || item.category.toLowerCase().includes(searchQuery.toLowerCase());
+    const mappedCat = mapToMainMenuCategory(item.category, item.name);
+    const matchesCat = selectedCategory === 'All' || mappedCat === selectedCategory;
+    const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) || mappedCat.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCat && matchesSearch;
   });
+
+  const filteredSimulatedItems = (simResult?.simulated_items || []).filter(item => {
+    if (simSelectedCategory === 'All') return true;
+    return mapToMainMenuCategory(item.category, item.name) === simSelectedCategory;
+  });
+  const simDisplayedOrders = simSelectedCategory === 'All'
+    ? (simResult?.total_simulated_demand ?? 0)
+    : filteredSimulatedItems.reduce((acc, it) => acc + (it.simulated_demand || 0), 0);
+  const simDisplayedPrep = simSelectedCategory === 'All'
+    ? (simResult?.total_simulated_prep ?? 0)
+    : filteredSimulatedItems.reduce((acc, it) => acc + (it.simulated_prep || 0), 0);
 
   const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
 
@@ -525,8 +734,9 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
         </div>
       )}
 
-      {/* Multi-Source Live Contextual Drivers Bar (Always visible for quick situational awareness) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+      {/* Multi-Source Live Contextual Drivers Bar (Hidden on Simulator tab where selected-date context is shown) */}
+      {activeTabToRender !== 'simulator' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
         
         {/* Weather Driver */}
         <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-start gap-3.5 min-h-[90px]">
@@ -600,7 +810,8 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
           </div>
         </div>
 
-      </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* TAB 1: OVERVIEW & DAILY KITCHEN PREP GUIDANCE */}
@@ -610,17 +821,11 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
           
           {/* 3-Day Planning Horizon Switcher Bar */}
           <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <Calendar className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                  Multi-Horizon Forecasting Horizon
-                </h4>
-            
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Switch planning horizon to preview dynamic item-level demand, kitchen prep guidance, and ingredient requirements
-              </p>
+            <div className="flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+              <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                Multi-Day Forecasting
+              </h4>
             </div>
 
             {/* 3 Horizon Buttons */}
@@ -675,31 +880,11 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
             </div>
           </div>
 
-          {/* Dynamic Horizon Context Banner */}
-          <div className="p-3.5 rounded-xl bg-gradient-to-r from-emerald-50 via-sky-50 to-amber-50 dark:from-emerald-950/30 dark:via-sky-950/30 dark:to-amber-950/30 border border-emerald-200 dark:border-emerald-800/50 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white">
-                {currentHorizonData.formatted_label || selectedHorizon.toUpperCase()}
-              </span>
-              <span className="font-extrabold text-slate-800 dark:text-slate-200">
-                {currentHorizonData.date} ({currentHorizonData.day_name})
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="flex items-center gap-1 font-semibold text-sky-800 dark:text-sky-300">
-                <CloudRain className="h-3.5 w-3.5 text-sky-600" />
-                {activeWeather.weather_condition || "Live Meteorological Context"}
-              </span>
-              <span className="text-slate-400">•</span>
-              <span className="font-semibold text-amber-800 dark:text-amber-300">
-                {activeReservations.status_text || `${activeReservations.reservations_booked || 0} Bookings`}
-              </span>
-              <span className="text-slate-400">•</span>
-              <span className="font-semibold text-purple-800 dark:text-purple-300">
-                {activeCalendar.local_events || "Regular Service"}
-              </span>
-            </div>
+          {/* Dynamic Horizon Context Badge */}
+          <div className="flex items-center">
+            <span className="px-3 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider bg-emerald-700 text-white shadow-xs">
+              {currentHorizonData.formatted_label || selectedHorizon.toUpperCase()}
+            </span>
           </div>
 
           {/* Quick Sizing Metric KPIs */}
@@ -727,7 +912,6 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
             <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
               <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Waste Prevented Today</span>
               <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{activeKpis.waste_prevented_est_kg ?? data.kpi_summary.waste_prevented_est_kg} kg</div>
-              <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold mt-0.5">~ LKR {activeKpis.cost_saved_today_lkr ? activeKpis.cost_saved_today_lkr.toLocaleString() : '14,200'} saved</span>
             </div>
           </div>
 
@@ -739,9 +923,6 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   <ChefHat className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
                   Item-Level Kitchen Preparation Sizing Table
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Batch prep guidance and safety buffers calibrated for {currentHorizonData.formatted_label || 'Today'}
-                </p>
               </div>
 
               {/* Action Buttons */}
@@ -758,12 +939,13 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
 
             {/* Category Filter & Search Bar */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto">
                 {categories.map(cat => (
                   <button
                     key={cat}
+                    type="button"
                     onClick={() => setSelectedCategory(cat)}
-                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
                       selectedCategory === cat
                         ? 'bg-emerald-700 text-white shadow-sm'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
@@ -809,7 +991,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
 
                       <td className="py-4 px-4 font-semibold text-slate-700 dark:text-slate-300">
                         <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold border border-slate-200/80 dark:border-slate-700 inline-block">
-                          {item.category}
+                          {mapToMainMenuCategory(item.category, item.name)}
                         </span>
                       </td>
 
@@ -867,7 +1049,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   7-Day Multi-Day Restaurant Food Demand Forecast
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Comparing actual POS historical orders vs XGBoost Regressor predicted volumes
+                  Comparing actual POS historical orders vs {data?.model_performance?.algorithm || "ML Regressor"} predicted volumes
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1004,12 +1186,6 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
       {/* ========================================================================= */}
       {activeTabToRender === 'xai' && (
         <div className="space-y-6">
-          
-         
-
-
-            
-       
 
           {/* ITEM-LEVEL DEMAND FACTOR BREAKDOWN */}
           <div className="glass-panel p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm space-y-4">
@@ -1040,7 +1216,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                       <div className="flex items-start justify-between">
                         <div>
                           <h4 className="text-sm font-bold text-slate-900 dark:text-white">{item.name}</h4>
-                          <span className="text-xs text-slate-500 font-medium">{item.category}</span>
+                          <span className="text-xs text-slate-500 font-medium">{mapToMainMenuCategory(item.category, item.name)}</span>
                         </div>
                         <span className="text-xs font-black text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-700">
                           Target: {item.predicted_demand_today} portions
@@ -1121,150 +1297,260 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
       {activeTabToRender === 'simulator' && (
         <div className="space-y-6">
           
-          <div className="glass-panel p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#e2ece5] dark:border-slate-800 pb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Sliders className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                  Interactive "What-If" Demand Scenario Simulator
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Simulate custom weather, reservation surges, marketing flash discounts, and holidays to evaluate real-time demand impacts
-                </p>
-              </div>
-
-              <button
-                onClick={handleRunSimulation}
-                disabled={simulating}
-                className="px-5 py-2 rounded-xl text-xs font-black bg-emerald-700 hover:bg-emerald-800 text-white shadow-md shadow-emerald-700/20 flex items-center gap-2 transition-all disabled:opacity-50"
-              >
-                {simulating ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                <span>Execute Scenario Simulation</span>
-              </button>
-            </div>
-
-            {/* Simulation Controls Form */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 bg-[#f8faf9] dark:bg-slate-800/60 p-5 rounded-2xl border border-[#d5e2d9] dark:border-slate-700">
-              
-              {/* Weather Condition */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Weather Forecast</label>
-                <select
-                  value={simWeather}
-                  onChange={e => setSimWeather(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-[#d5e2d9] dark:border-slate-700 text-slate-900 dark:text-white font-medium"
-                >
-                  <option value="Sunny & Hot (32°C)">Sunny & Hot (32°C)</option>
-                  <option value="Thunderstorm Monsoon">Heavy Monsoon Rain (24°C)</option>
-                  <option value="Overcast & Pleasant (27°C)">Overcast & Pleasant (27°C)</option>
-                  <option value="Evening Light Drizzle (25°C)">Evening Light Drizzle (25°C)</option>
-                </select>
-              </div>
-
-              {/* Table Reservations Count Slider */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Table Reservations (Pax)</label>
-                  <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400">{simReservations} Pax</span>
+          <form
+            onSubmit={handleRunSimulation}
+            aria-labelledby="scenario-simulator-heading"
+            noValidate
+            className="glass-panel p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm space-y-5"
+          >
+            {/* Header Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#e2ece5] dark:border-slate-800 pb-4">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 flex items-center justify-center flex-shrink-0">
+                  <Sliders className="h-5 w-5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
                 </div>
-                <input
-                  type="range"
-                  min="10"
-                  max="120"
-                  value={simReservations}
-                  onChange={e => setSimReservations(parseInt(e.target.value))}
-                  className="w-full accent-emerald-600 cursor-pointer"
-                />
-              </div>
-
-              {/* Active Promotion Discount % Slider */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Marketing Promotion Discount</label>
-                  <span className="text-xs font-mono font-bold text-purple-700 dark:text-purple-400">{simPromo}% Off</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="30"
-                  step="5"
-                  value={simPromo}
-                  onChange={e => setSimPromo(parseInt(e.target.value))}
-                  className="w-full accent-purple-600 cursor-pointer"
-                />
-              </div>
-
-              {/* Day of the Week */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Day of the Week</label>
-                <select
-                  value={simDay}
-                  onChange={e => setSimDay(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-[#d5e2d9] dark:border-slate-700 text-slate-900 dark:text-white font-medium"
-                >
-                  <option value="Monday">Monday (Weekday Baseline)</option>
-                  <option value="Wednesday">Wednesday (Midweek)</option>
-                  <option value="Friday">Friday (Weekend Rush Starts)</option>
-                  <option value="Saturday">Saturday (Peak Dine-In)</option>
-                  <option value="Sunday">Sunday (Family Lunch Surge)</option>
-                </select>
-              </div>
-
-              {/* Meal Shift */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Meal Shift</label>
-                <select
-                  value={simShift}
-                  onChange={e => setSimShift(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-[#d5e2d9] dark:border-slate-700 text-slate-900 dark:text-white font-medium"
-                >
-                  <option value="Lunch">Lunch Service (11:30 - 15:00)</option>
-                  <option value="Dinner">Dinner Service (18:30 - 22:30)</option>
-                  <option value="Full Day">Full Day Aggregated</option>
-                </select>
-              </div>
-
-              {/* Public Holiday Flag */}
-              <div className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-slate-900 border border-[#d5e2d9] dark:border-slate-700 mt-2">
                 <div>
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Public Holiday / Festival</span>
-                  <span className="text-[10px] text-slate-500">Poya / Long weekend traffic</span>
+                  <h3 id="scenario-simulator-heading" className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                    Interactive "What-If" Demand Scenario Simulator
+                  </h3>
+  
+                  
                 </div>
-                <input
-                  type="checkbox"
-                  checked={simHoliday}
-                  onChange={e => setSimHoliday(e.target.checked)}
-                  className="h-4 w-4 accent-emerald-600 rounded cursor-pointer"
-                />
               </div>
 
+              <div className="flex items-center gap-2.5 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetSimulation}
+                  className="px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
+                >
+                  Reset
+                </button>
+                <button
+                  type="submit"
+                  disabled={simulating}
+                  className="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 text-white shadow-md shadow-emerald-700/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                >
+                  {simulating ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  <span>Execute Scenario Simulation</span>
+                </button>
+              </div>
             </div>
+
+            {/* Clean 4-Control Input Row */}
+            <div className="space-y-3 bg-[#f7faf8] dark:bg-slate-800/40 p-4 sm:p-5 rounded-2xl border border-[#dce8e0] dark:border-slate-700/80">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                
+                {/* 1. Target Date (Next 7 Days Dropdown) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-date" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Calendar className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <span>Target Date (Next 7 Days)</span>
+                  </label>
+                  <select
+                    id="sim-date"
+                    name="target_date"
+                    value={simDate}
+                    onChange={e => handleSimDateChange(e.target.value)}
+                    disabled={simContextLoading}
+                    className="w-full h-11 px-3 rounded-xl text-xs bg-[#f9fbfa] dark:bg-slate-950 border border-[#c8d8cd] dark:border-slate-700 text-slate-900 dark:text-white font-semibold hover:border-emerald-500/70 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600"
+                  >
+                    {simContextDays.map(day => (
+                      <option key={day.date} value={day.date}>{day.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2. Meal Shift (Breakfast / Lunch / Dinner / Full Day) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-shift" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Clock className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                    <span>Meal Shift</span>
+                  </label>
+                  <select
+                    id="sim-shift"
+                    name="meal_shift"
+                    value={simShift}
+                    onChange={e => setSimShift(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl text-xs bg-[#f9fbfa] dark:bg-slate-950 border border-[#c8d8cd] dark:border-slate-700 text-slate-900 dark:text-white font-semibold hover:border-emerald-500/70 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600"
+                  >
+                    {MEAL_SHIFT_OPTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 3. Table Reservations (Pax) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-reservations" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Users className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <span>Table Reservations (Pax)</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={simReservationsInputRef}
+                      id="sim-reservations"
+                      name="reservations_count"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={500}
+                      step={1}
+                      required
+                      enterKeyHint="next"
+                      value={simReservations}
+                      onChange={e => handleSimReservationsInputChange(e.target.value)}
+                      onBlur={e => setSimErrors(prev => ({ ...prev, reservations: validateSimReservations(e.target.value) }))}
+                      aria-invalid={simErrors.reservations ? 'true' : undefined}
+                      aria-describedby={simErrors.reservations ? 'sim-reservations-feedback' : undefined}
+                      placeholder="0–500"
+                      className={`no-spinner w-full h-11 pl-3.5 pr-16 rounded-xl text-sm font-mono font-bold bg-[#f9fbfa] dark:bg-slate-950 border text-slate-900 dark:text-white transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                        simErrors.reservations
+                          ? 'border-rose-500 focus-visible:outline-rose-500'
+                          : 'border-[#c8d8cd] dark:border-slate-700 hover:border-emerald-500/70 focus-visible:outline-emerald-600'
+                      }`}
+                    />
+                    <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30">
+                      Pax
+                    </span>
+                  </div>
+                  {simErrors.reservations && (
+                    <p id="sim-reservations-feedback" className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                      <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      <span>{simErrors.reservations}</span>
+                    </p>
+                  )}
+                </div>
+
+                {/* 4. Marketing Promotion Discount (%) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-promo" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Zap className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" aria-hidden="true" />
+                    <span>Promotion Discount (%)</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={simPromoInputRef}
+                      id="sim-promo"
+                      name="active_promo_pct"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={100}
+                      step="any"
+                      required
+                      enterKeyHint="done"
+                      value={simPromo}
+                      onChange={e => handleSimPromoInputChange(e.target.value)}
+                      onBlur={e => setSimErrors(prev => ({ ...prev, promo: validateSimPromo(e.target.value) }))}
+                      aria-invalid={simErrors.promo ? 'true' : undefined}
+                      aria-describedby={simErrors.promo ? 'sim-promo-feedback' : undefined}
+                      placeholder="0–100"
+                      className={`no-spinner w-full h-11 pl-3.5 pr-16 rounded-xl text-sm font-mono font-bold bg-[#f9fbfa] dark:bg-slate-950 border text-slate-900 dark:text-white transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                        simErrors.promo
+                          ? 'border-rose-500 focus-visible:outline-rose-500'
+                          : 'border-[#c8d8cd] dark:border-slate-700 hover:border-purple-500/70 focus-visible:outline-purple-600'
+                      }`}
+                    />
+                    <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-purple-50 dark:bg-purple-500/15 text-[11px] font-bold text-purple-700 dark:text-purple-300 border border-purple-200/70 dark:border-purple-500/30">
+                      % Off
+                    </span>
+                  </div>
+                  {simErrors.promo && (
+                    <p id="sim-promo-feedback" className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                      <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      <span>{simErrors.promo}</span>
+                    </p>
+                  )}
+                </div>
+
+              </div>
+
+              {/* Slim Selected-Date Live Context Chips */}
+              {selectedSimDayContext && (
+                <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-[#dce8e0] dark:border-slate-700/80 text-xs">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30 font-semibold text-[11px]">
+                      <CloudRain className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      {selectedSimDayContext.weather_condition} ({selectedSimDayContext.temperature_c}°C{selectedSimDayContext.rainfall_mm > 0 ? `, ${selectedSimDayContext.rainfall_mm}mm` : ''})
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 font-semibold text-[11px]">
+                      <Calendar className="h-3.5 w-3.5 flex-shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      {selectedSimDayContext.day_of_week}
+                    </span>
+
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold text-[11px] ${
+                      selectedSimDayContext.is_holiday || selectedSimDayContext.special_event
+                        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700'
+                    }`}>
+                      <Sparkles className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      {selectedSimDayContext.holiday_name || selectedSimDayContext.special_event || 'Regular Trading Day'}
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50/80 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30 font-semibold text-[11px]">
+                      <Users className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      {selectedSimDayContext.confirmed_reservations_pax} Pax Booked ({selectedSimDayContext.confirmed_reservations_count})
+                    </span>
+
+                    {selectedSimDayContext.recommended_discount_pct > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleSimPromoInputChange(String(selectedSimDayContext.recommended_discount_pct))}
+                        title="Click to apply recommended discount"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/20 dark:hover:bg-purple-500/30 text-purple-800 dark:text-purple-200 border border-purple-300/80 dark:border-purple-500/40 font-bold text-[11px] transition-colors cursor-pointer sm:ml-auto"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 flex-shrink-0 text-purple-600 dark:text-purple-300" aria-hidden="true" />
+                        <span>Recommended Discount: {selectedSimDayContext.recommended_discount_pct}% Off</span>
+                      </button>
+                    )}
+                </div>
+              )}
+            </div>
+
+            {simRequestError && (
+              <div role="status" aria-live="polite" className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                <span>{simRequestError}</span>
+              </div>
+            )}
 
             {/* Simulation Results Display */}
             {simResult && (
-              <div className="space-y-4 pt-2 border-t border-[#e2ece5] dark:border-slate-800 animate-fadeIn">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 gap-3">
-                  <div>
-                    <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300 uppercase tracking-wider">Simulated Demand Outcome</span>
-                    <div className="text-xl font-black text-emerald-950 dark:text-white mt-0.5">
-                      {simResult.total_simulated_demand} Orders Forecasted • Recommended Prep: {simResult.total_simulated_prep} Portions
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-emerald-300 dark:border-emerald-700 shadow-sm">
-                      Composite Shift Multiplier: {simResult.composite_multiplier}x
+              <div role="status" aria-live="polite" className="space-y-4 pt-3 border-t border-[#e2ece5] dark:border-slate-800 animate-fadeIn">
+                {/* Clean Summary Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
+                      Total Projected Demand{simSelectedCategory !== 'All' ? ` • ${simSelectedCategory}` : ''}
                     </span>
+                    <div className="text-xl font-black text-slate-900 dark:text-white mt-1">{simDisplayedOrders} Orders</div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
+                      Recommended Prep Target{simSelectedCategory !== 'All' ? ` • ${simSelectedCategory}` : ''}
+                    </span>
+                    <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{simDisplayedPrep} Portions</div>
                   </div>
                 </div>
 
-                {/* Scenario Rationale Bullet Points */}
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1.5">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">AI Contextual Driver Adjustments:</span>
-                  <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-1 list-disc list-inside">
-                    {simResult.impact_reasons.map((r, i) => (
-                      <li key={i}>{r}</li>
-                    ))}
-                  </ul>
+                {/* Category Filter Pills (Standard 6 Restaurant Categories) */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                  {categories.map(cat => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSimSelectedCategory(cat)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                        simSelectedCategory === cat
+                          ? 'bg-emerald-700 text-white shadow-sm'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
                 </div>
 
                 {/* Simulated Item Sizing Table */}
@@ -1273,28 +1559,34 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                     <thead className="bg-[#f4f8f5] dark:bg-slate-950 text-slate-800 dark:text-slate-300 uppercase font-bold border-b border-[#cbdad0] dark:border-slate-800">
                       <tr>
                         <th className="py-3 px-4">Menu Dish</th>
-                        <th className="py-3 px-3">Original Forecast</th>
-                        <th className="py-3 px-3">Simulated Demand</th>
-                        <th className="py-3 px-3">Variance vs 90d Baseline</th>
-                        <th className="py-3 px-4">Adjusted Kitchen Prep Recommendation</th>
-                        <th className="py-3 px-3 text-right">Adjusted Buffer</th>
+                        <th className="py-3 px-3">Normal Orders</th>
+                        <th className="py-3 px-3">Expected Orders</th>
+                        <th className="py-3 px-3">Extra Buffer</th>
+                        <th className="py-3 px-4 text-right">Total to Prepare</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e4ece7] dark:divide-slate-800 bg-white dark:bg-slate-900">
-                      {simResult.simulated_items.map(item => (
-                        <tr key={item.id} className="hover:bg-[#f8faf9] dark:hover:bg-slate-800/40">
-                          <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{item.name}</td>
-                          <td className="py-3 px-3 text-slate-500 font-mono">{item.original_demand} portions</td>
-                          <td className="py-3 px-3 font-extrabold text-emerald-700 dark:text-emerald-400 font-mono">{item.simulated_demand} portions</td>
-                          <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-200">{item.variance}</td>
-                          <td className="py-3 px-4">
-                            <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-700">
-                              Prepare {item.simulated_prep} portions
-                            </span>
+                      {filteredSimulatedItems.length > 0 ? (
+                        filteredSimulatedItems.map(item => (
+                          <tr key={item.id} className="hover:bg-[#f8faf9] dark:hover:bg-slate-800/40">
+                            <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{item.name}</td>
+                            <td className="py-3 px-3 text-slate-500 font-mono">{item.original_demand} portions</td>
+                            <td className="py-3 px-3 font-extrabold text-emerald-700 dark:text-emerald-400 font-mono">{item.simulated_demand} portions</td>
+                            <td className="py-3 px-3 font-mono font-bold text-amber-600 dark:text-amber-400">+{item.simulated_buffer} extra</td>
+                            <td className="py-3 px-4 text-right">
+                              <span className="inline-block px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-700">
+                                Prepare {item.simulated_prep} portions
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={5} className="py-6 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                            No menu dishes found in "{simSelectedCategory}".
                           </td>
-                          <td className="py-3 px-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400">+{item.simulated_buffer} ready</td>
                         </tr>
-                      ))}
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1302,7 +1594,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
               </div>
             )}
 
-          </div>
+          </form>
 
         </div>
       )}

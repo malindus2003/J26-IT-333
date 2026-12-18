@@ -18,6 +18,7 @@ import {
   PackageCheck
 } from 'lucide-react';
 import axios from 'axios';
+import { MAIN_MENU_CATEGORIES } from '../data/menuCategories';
 
 const DEFAULT_INVENTORY_ITEMS = [
   { name: 'Fresh Atlantic Salmon Fillet', category: 'Fish', quantity: '24.5 kg' },
@@ -57,16 +58,7 @@ const STATION_OPTIONS = [
   { id: 'station-5', name: 'Dessert & Beverage Bar' }
 ];
 
-const CATEGORY_OPTIONS = [
-  'Main Course',
-  'Seafood',
-  'Grill & Seafood',
-  'Curry & Rice',
-  'Healthy & Salads',
-  'Dessert & Pastry',
-  'Beverages',
-  'Snacks & Appetizers'
-];
+const CATEGORY_OPTIONS = MAIN_MENU_CATEGORIES;
 
 const PRESET_IMAGES = [
   { label: 'Seafood Rice', url: '/images/dishes/dish_7.jpg' },
@@ -79,7 +71,7 @@ const PRESET_IMAGES = [
 
 export default function AddMenuItemModal({ isOpen, onClose, onItemAdded }) {
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('Main Course');
+  const [category, setCategory] = useState('Mains / Entrées');
   const [priceLkr, setPriceLkr] = useState('');
   const [hasPortions, setHasPortions] = useState(false);
   const [portionPrices, setPortionPrices] = useState({ Small: '', Medium: '', Large: '' });

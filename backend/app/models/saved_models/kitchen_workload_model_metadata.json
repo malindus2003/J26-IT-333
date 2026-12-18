@@ -1,0 +1,68 @@
+{
+  "model_name": "XGBoost Regressor (XGBRegressor + Multi-Output Station Predictor)",
+  "short_name": "XGBoost",
+  "dataset_days_trained": 92,
+  "engineered_samples": 85,
+  "train_samples": 68,
+  "test_samples": 17,
+  "features_used": [
+    "lag_1",
+    "lag_2",
+    "lag_3",
+    "lag_7",
+    "rolling_avg_3",
+    "rolling_avg_7",
+    "day_of_week",
+    "is_weekend",
+    "month"
+  ],
+  "hyperparameters": {
+    "n_estimators": 80,
+    "max_depth": 2,
+    "learning_rate": 0.05,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "reg_lambda": 3.0,
+    "random_state": 42
+  },
+  "mae": 27.13,
+  "rmse": 31.58,
+  "mape": "121.2%",
+  "r2_score": -0.757,
+  "cv_5fold_mae": 23.65,
+  "station_test_mae": {
+    "Hot Kitchen / Saute": 15.34,
+    "Grill Station": 4.22,
+    "Cold & Salad Station": 4.86,
+    "Pizza Station": 3.83,
+    "Fryer Station": 2.58
+  },
+  "benchmark_comparison": {
+    "xgboost_regressor": {
+      "mae": 27.13,
+      "rmse": 31.58,
+      "mape_pct": 121.25,
+      "r2_score": -0.757,
+      "cv_5fold_mae": 23.65
+    },
+    "random_forest_baseline": {
+      "mae": 25.89,
+      "rmse": 29.0,
+      "mape_pct": 107.41,
+      "r2_score": -0.481,
+      "cv_5fold_mae": 23.91
+    }
+  },
+  "feature_importances": {
+    "lag_1": 0.0858,
+    "lag_2": 0.0783,
+    "lag_3": 0.1653,
+    "lag_7": 0.1106,
+    "rolling_avg_3": 0.1023,
+    "rolling_avg_7": 0.1038,
+    "day_of_week": 0.1066,
+    "is_weekend": 0.1401,
+    "month": 0.1073
+  },
+  "trained_at": "2026-11-27 15:56:24"
+}

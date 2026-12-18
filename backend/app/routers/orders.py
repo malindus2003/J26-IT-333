@@ -453,7 +453,12 @@ def load_csv_menu():
                     if not clean or clean.lower() == 'nan':
                         continue
                         
-                    price = float(row[price_col]) if price_col and pd.notnull(row[price_col]) else 1500.0
+                    price = 1500.0
+                    if price_col:
+                        try:
+                            price = float(row[price_col])  # type: ignore
+                        except Exception:
+                            price = 1500.0
                     cat, st_id, st_name, img, bom = classify_item(clean)
                     
                     items.append({
@@ -513,6 +518,7 @@ INITIAL_ORDERS = [
         "station_id": "station-1",
         "station_name": "Hot Kitchen",
         "created_at": (datetime.now() - timedelta(minutes=6)).strftime("%H:%M:%S"),
+        "created_date": datetime.now().strftime("%Y-%m-%d"),
         "elapsed_mins": 6,
         "target_prep_mins": 8,
         "ingredients_deducted": [
@@ -537,6 +543,7 @@ INITIAL_ORDERS = [
         "station_id": "station-2",
         "station_name": "Grill",
         "created_at": (datetime.now() - timedelta(minutes=10)).strftime("%H:%M:%S"),
+        "created_date": datetime.now().strftime("%Y-%m-%d"),
         "elapsed_mins": 10,
         "target_prep_mins": 14,
         "ingredients_deducted": [
@@ -559,6 +566,7 @@ INITIAL_ORDERS = [
         "station_id": "station-1",
         "station_name": "Hot Kitchen",
         "created_at": (datetime.now() - timedelta(minutes=18)).strftime("%H:%M:%S"),
+        "created_date": datetime.now().strftime("%Y-%m-%d"),
         "elapsed_mins": 18,
         "target_prep_mins": 6,
         "ingredients_deducted": [
@@ -581,6 +589,7 @@ INITIAL_ORDERS = [
         "station_id": "station-2",
         "station_name": "Grill",
         "created_at": (datetime.now() - timedelta(minutes=35)).strftime("%H:%M:%S"),
+        "created_date": datetime.now().strftime("%Y-%m-%d"),
         "elapsed_mins": 35,
         "target_prep_mins": 15,
         "ingredients_deducted": [
@@ -590,7 +599,7 @@ INITIAL_ORDERS = [
     }
 ]
 
-orders_db = list(INITIAL_ORDERS)
+orders_db = [dict(o) for o in INITIAL_ORDERS]
 
 # --- REQUEST SCHEMAS ---
 class OrderItemPayload(BaseModel):
@@ -606,6 +615,19 @@ class CreateOrderPayload(BaseModel):
 
 class UpdateOrderStatusPayload(BaseModel):
     status: str
+    assigned_staff_id: Optional[str] = None
+    assigned_staff_name: Optional[str] = None
+    mark_rework: bool = False
+
+class KitchenDispatchPayload(BaseModel):
+    recipe_title: str
+    station_name: str = "Hot Kitchen"
+    produce_name: str = "Perishable Produce"
+    storage_name: str = "Cold Storage"
+    prep_time_minutes: int = 15
+    yield_portions: str = "1 Batch"
+    spoilage_score: float = 75.0
+    chef_directive: Optional[str] = ""
 
 class CreateMenuItemPayload(BaseModel):
     name: str
@@ -656,48 +678,69 @@ def free_table(table_no: str):
 
 @router.get("/menu")
 def get_menu_catalog():
-    """Retrieve full restaurant menu with BOM recipes and real-time inventory availability."""
-    # Synchronize any extra dishes persisted in Firebase Realtime Database
+    """Retrieve restaurant menu primarily from Firebase (/menu_items) with BOM recipes and inventory availability."""
+    global ALL_MENU_ITEMS
+    db_menu: List[Dict[str, Any]] = []
+
     if firebase_service.is_connected:
         try:
             fb_items = firebase_service.get_menu_items()
             if fb_items and isinstance(fb_items, dict):
-                existing_ids = {m["id"] for m in MENU_ITEMS}
                 for item_id, item_val in fb_items.items():
-                    if item_id not in existing_ids and isinstance(item_val, dict):
-                        bom = item_val.get("recipe_bom")
-                        if not bom and "ingredients" in item_val:
-                            bom = [
-                                {
-                                    "ingredient_name": ing.get("name", "Ingredient"),
-                                    "category": "Vegetables",
-                                    "required_kg": float(ing.get("ratio", 0.1))
-                                }
-                                for ing in item_val["ingredients"]
-                            ]
-                        elif not bom:
-                            bom = []
+                    if not isinstance(item_val, dict) or not item_val.get("name"):
+                        continue
+                    bom = item_val.get("recipe_bom")
+                    if not bom and "ingredients" in item_val:
+                        bom = [
+                            {
+                                "ingredient_name": ing.get("name", "Ingredient"),
+                                "category": "Vegetables",
+                                "required_kg": float(ing.get("ratio", 0.1))
+                            }
+                            for ing in item_val["ingredients"]
+                        ]
+                    elif not bom:
+                        bom = []
 
-                        MENU_ITEMS.append({
-                            "id": item_id,
-                            "name": item_val.get("name", "Dish"),
-                            "category": item_val.get("category", "Main Course"),
-                            "price_lkr": float(item_val.get("price_lkr") or item_val.get("price") or 1500.0),
-                            "cost": float(item_val.get("cost") or 600.0),
-                            "prep_time_mins": int(item_val.get("prep_time_mins") or item_val.get("prep_lead_time_mins") or 15),
-                            "station_id": item_val.get("station_id") or "station-1",
-                            "station_name": item_val.get("station_name") or "Hot Wok & Kottu Station",
-                            "image_url": item_val.get("image_url") or "/images/dishes/dish_1.jpg",
-                            "description": item_val.get("description") or "",
-                            "recipe_bom": bom,
-                            "branch_id": item_val.get("branch_id") or "branch-hikkaduwa"
-                        })
-                        existing_ids.add(item_id)
+                    dish_entry = {
+                        "id": str(item_val.get("id") or item_id),
+                        "name": item_val.get("name", "Dish"),
+                        "category": item_val.get("category", "Main Course"),
+                        "price_lkr": float(item_val.get("price_lkr") or item_val.get("price") or 1500.0),
+                        "cost": float(item_val.get("cost") or 600.0),
+                        "prep_time_mins": int(item_val.get("prep_time_mins") or item_val.get("prep_lead_time_mins") or 15),
+                        "station_id": item_val.get("station_id") or "station-1",
+                        "station_name": item_val.get("station_name") or "Hot Wok & Kottu Station",
+                        "image_url": item_val.get("image_url") or "/images/dishes/dish_1.jpg",
+                        "description": item_val.get("description") or "",
+                        "recipe_bom": bom,
+                        "branch_id": item_val.get("branch_id") or "branch-trincomalee",
+                        "created_at": item_val.get("created_at"),
+                        "has_portions": item_val.get("has_portions", False),
+                        "portions": item_val.get("portions", []),
+                    }
+                    db_menu.append(dish_entry)
+
+                if db_menu:
+                    # User-created items first, then core menu-*, then seeded trinco-*
+                    db_menu.sort(key=lambda d: (
+                        0 if d.get("created_at") else (1 if str(d["id"]).startswith("menu-") else 2),
+                        str(d["id"]),
+                    ))
+                    # Sync ALL_MENU_ITEMS in-place so place_new_order resolves all DB items
+                    db_ids = {m["id"] for m in db_menu}
+                    for mem_item in ALL_MENU_ITEMS:
+                        if mem_item.get("created_at") and mem_item["id"] not in db_ids:
+                            db_menu.insert(0, mem_item)
+                            db_ids.add(mem_item["id"])
+                    ALL_MENU_ITEMS = db_menu
         except Exception:
             pass
 
+    catalog_to_serve = ALL_MENU_ITEMS
+
     enriched_menu = []
-    for item in ALL_MENU_ITEMS:
+    for item in catalog_to_serve:
         can_prepare = True
         stock_details = []
         for bom in item.get("recipe_bom", []):
@@ -749,8 +792,13 @@ def add_menu_item(payload: CreateMenuItemPayload):
     if payload.price_lkr <= 0:
         raise HTTPException(status_code=400, detail="Price must be greater than zero")
 
-    existing_ids = {m["id"] for m in MENU_ITEMS}
-    new_index = len(MENU_ITEMS) + 1
+    existing_ids = {m["id"] for m in ALL_MENU_ITEMS} | {m["id"] for m in MENU_ITEMS}
+    if firebase_service.is_connected:
+        try:
+            existing_ids |= set((firebase_service.get_menu_items() or {}).keys())
+        except Exception:
+            pass
+    new_index = len(existing_ids) + 1
     new_id = f"menu-{new_index:02d}"
     while new_id in existing_ids:
         new_index += 1
@@ -829,8 +877,10 @@ def add_menu_item(payload: CreateMenuItemPayload):
         "created_at": datetime.now().isoformat()
     }
 
-    # Prepend to MENU_ITEMS so it immediately shows at the top of the POS menu
+    # Prepend to MENU_ITEMS and ALL_MENU_ITEMS so it immediately shows at the top of the POS menu
     MENU_ITEMS.insert(0, new_dish)
+    if ALL_MENU_ITEMS is not MENU_ITEMS and new_dish not in ALL_MENU_ITEMS:
+        ALL_MENU_ITEMS.insert(0, new_dish)
 
     # Persist directly to Firebase Realtime Database at /menu_items/{new_id}
     firebase_saved = False
@@ -843,7 +893,6 @@ def add_menu_item(payload: CreateMenuItemPayload):
         "firebase_synced": firebase_saved,
         "item": new_dish
     }
-
 
 @router.get("")
 def list_orders(status: Optional[str] = None, exclude_dismissed: bool = False):
@@ -963,6 +1012,7 @@ def place_new_order(payload: CreateOrderPayload):
         "station_id": primary_station_id,
         "station_name": primary_station_name,
         "created_at": datetime.now().strftime("%H:%M:%S"),
+        "created_date": datetime.now().strftime("%Y-%m-%d"),
         "elapsed_mins": 0,
         "target_prep_mins": max_prep_time,
         "ingredients_deducted": deducted_log,
@@ -979,16 +1029,93 @@ def place_new_order(payload: CreateOrderPayload):
     orders_db.insert(0, new_order)
     return {"status": "success", "order": new_order, "message": f"Order {order_id} placed on {payload.table_no}"}
 
+@router.post("/kitchen-dispatch")
+def dispatch_recipe_to_kitchen(payload: KitchenDispatchPayload):
+    """Dispatch a near-spoilage culinary divert recipe directly to the Kitchen Dashboard (KDS)."""
+    order_num = len(orders_db) + 81
+    order_id = f"KDS-{order_num:04d}"
+
+    new_ticket = {
+        "id": order_id,
+        "order_number": order_num,
+        "table_no": f"Prep • {payload.storage_name}",
+        "order_type": "Kitchen Divert",
+        "items": [
+            {
+                "menu_id": "spoilage-divert",
+                "name": f"{payload.recipe_title} ({payload.yield_portions})",
+                "portion_size": payload.yield_portions,
+                "quantity": 1,
+                "unit_price": 0
+            }
+        ],
+        "total_amount_lkr": 0.0,
+        "status": "pending",
+        "table_status": "not_applicable",
+        "station_id": "station-1",
+        "station_name": payload.station_name,
+        "created_at": datetime.now().strftime("%H:%M:%S"),
+        "created_date": datetime.now().strftime("%Y-%m-%d"),
+        "elapsed_mins": 0,
+        "target_prep_mins": payload.prep_time_minutes,
+        "ingredients_deducted": [
+            {
+                "item": payload.produce_name,
+                "amount_kg": 1.0,
+                "batch": f"Spoilage Divert ({round(payload.spoilage_score, 1)}%)"
+            }
+        ],
+        "customer_note": payload.chef_directive or f"Zero-waste culinary divert for {payload.produce_name}"
+    }
+
+    orders_db.insert(0, new_ticket)
+    return {"status": "success", "order": new_ticket, "message": f"Dispatched {payload.recipe_title} to Kitchen ({order_id})"}
+
 @router.patch("/{order_id}/status")
 def update_order_status(order_id: str, payload: UpdateOrderStatusPayload):
     """Advance order lifecycle."""
     order = next((o for o in orders_db if o["id"] == order_id), None)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    
+
+    previous_status = order.get("status")
+    now = datetime.now()
     order["status"] = payload.status
+    if payload.assigned_staff_id:
+        order["assigned_staff_id"] = payload.assigned_staff_id
+    if payload.assigned_staff_name:
+        order["assigned_staff_name"] = payload.assigned_staff_name
+
+    if payload.status == "in_prep":
+        if previous_status != "in_prep" or payload.mark_rework or not order.get("prep_started_at"):
+            order["prep_started_at"] = now.isoformat(timespec="seconds")
+        if payload.mark_rework:
+            try:
+                previous_rework_count = int(order.get("rework_count") or 0)
+            except (TypeError, ValueError):
+                previous_rework_count = 0
+            order["rework_count"] = previous_rework_count + 1
+            order.pop("ready_at", None)
+
+    def finish_prep():
+        if not order.get("ready_at"):
+            order["ready_at"] = now.isoformat(timespec="seconds")
+            started_at = order.get("prep_started_at")
+            if started_at:
+                try:
+                    started = datetime.fromisoformat(started_at)
+                    attempt_mins = max(0.0, (now - started).total_seconds() / 60)
+                    total_prep_mins = float(order.get("total_prep_mins") or 0) + attempt_mins
+                    order["total_prep_mins"] = round(total_prep_mins, 1)
+                    order["actual_prep_mins"] = round(total_prep_mins, 1)
+                except (TypeError, ValueError):
+                    pass
+
+    if payload.status == "ready":
+        finish_prep()
     if payload.status == "completed":
         order["completed_at"] = datetime.now().strftime("%H:%M:%S")
+        finish_prep()
         if order.get("order_type") == "Dine-In":
             order["table_status"] = "dining"
             table = next((t for t in tables_db if t["table_no"].lower() == order.get("table_no", "").lower()), None)
@@ -1209,4 +1336,3 @@ def delete_order_reservation(res_id: str):
         except Exception as e:
             print(f"[!] Error deleting reservation in orders: {e}")
     return {"status": "success", "deleted": deleted, "message": f"Reservation {res_id} removed"}
-

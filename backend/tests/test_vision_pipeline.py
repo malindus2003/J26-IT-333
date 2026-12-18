@@ -900,6 +900,90 @@ class TestVisionPipeline(unittest.TestCase):
         self.assertIn("surface_analysis", res_carrot)
         self.assertEqual(res_carrot["surface_analysis"].get("texture_type"), "Suberized Root Periderm with Fine Annular Rings")
 
+    # 27. Semantic Auto-Detect across diverse fruits, vegetables, and multi-object scenes
+    def test_27_semantic_auto_detect_diverse_fruits_and_vegetables(self):
+        """Verify ONNX semantic identification clearly names diverse fruits, vegetables, and multi-item scenes."""
+        specimens_dir = os.path.join(PROJECT_ROOT, "frontend", "public", "images", "specimens")
+        expected_cases = [
+            ("avocado_overripe.jpg", "Avocado"),
+            ("tomato_overripe.jpg", "Tomato"),
+            ("lettuce_crisp.jpg", "Lettuce"),
+            ("spinach_wilted.jpg", "Spinach"),
+            ("peach_rotting.jpg", "Peach"),
+        ]
+        for fname, expected_sp in expected_cases:
+            fpath = os.path.join(specimens_dir, fname)
+            self.assertTrue(os.path.exists(fpath), f"Missing specimen {fname}")
+            with open(fpath, "rb") as f:
+                res = vision_engine.analyze_image(f.read())
+            self.assertEqual(res["species_identity"], expected_sp, f"{fname} misidentified as {res['species_identity']}")
+            self.assertTrue(res["is_supported_produce"])
+            self.assertGreaterEqual(res["produce_confidence"], 60.0)
+            self.assertTrue(res.get("produce_display_name"))
+            self.assertTrue(res.get("produce_full_name"))
+            self.assertGreaterEqual(len(res.get("detected_objects", [])), 1)
+
+        multi_path = os.path.join(self.img_dir, "2055.jpg")
+        self.assertTrue(os.path.exists(multi_path), "Multi-fruit test image 2055.jpg not found")
+        with open(multi_path, "rb") as f:
+            res_multi = vision_engine.analyze_image(f.read())
+        detected_names = {obj["species"] for obj in res_multi.get("detected_objects", [])}
+        self.assertTrue({"Apple", "Banana", "Orange"}.issubset(detected_names), f"Multi-object set missing items: {detected_names}")
+        produce_boxes = [b for b in res_multi.get("bounding_boxes", []) if b.get("type") == "produce_object"]
+        self.assertGreaterEqual(len(produce_boxes), 3)
+
+    # 28. Semantic OOD non-produce rejection (meats/seafood vs fruits/vegetables)
+    def test_28_semantic_non_produce_ood_rejection(self):
+        """Verify meat and seafood items are rejected cleanly as non-produce."""
+        specimens_dir = os.path.join(PROJECT_ROOT, "frontend", "public", "images", "specimens")
+        for fname in ("meat_oxidized.jpg", "salmon_fresh.jpg"):
+            fpath = os.path.join(specimens_dir, fname)
+            self.assertTrue(os.path.exists(fpath), f"Missing non-produce specimen {fname}")
+            with open(fpath, "rb") as f:
+                res = vision_engine.analyze_image(f.read())
+            self.assertEqual(res["species_identity"], FALLBACK_SPECIES, f"{fname} falsely accepted as {res['species_identity']}")
+            self.assertFalse(res["is_supported_produce"])
+            self.assertEqual(res["produce_confidence"], 0.0)
+            self.assertEqual(res.get("detected_objects", []), [])
+
+    # 29. Multi-class spoiled areas, moulds, bruising patches & physical changes localization
+    def test_29_physical_changes_moulds_and_patches_localization(self):
+        """Verify detection & bounding-box localization of moulds, necrotic rot, bruising patches, and skin wrinkling."""
+        esp32_dir = os.path.join(self.base_dir, "app", "data", "public_benchmarks", "esp32_cam_benchmark")
+        specimens_dir = os.path.join(PROJECT_ROOT, "frontend", "public", "images", "specimens")
+
+        # 1. Mouldy strawberry & mouldy citrus orange (white Botrytis fuzz & blue-green Penicillium)
+        for fname, exp_sp in (("esp32_mould_strawberry.jpg", "Strawberry"), ("esp32_mould_orange.jpg", "Orange")):
+            with open(os.path.join(esp32_dir, fname), "rb") as f:
+                res = vision_engine.analyze_image(f.read())
+            self.assertEqual(res["species_identity"], exp_sp)
+            self.assertTrue(res["mould_detected"], f"Mould missed on {fname}")
+            change_types = {pc["type"] for pc in res.get("physical_changes", [])}
+            self.assertIn("visible_mould", change_types, f"visible_mould missing in physical_changes for {fname}: {change_types}")
+
+        # 2. Rotten apple (necrotic holes + brown rot bruise patches) & rotten banana
+        for fname, exp_sp in (("esp32_fresh_orange.jpg", "Apple"), ("esp32_rotten_banana.jpg", "Banana")):
+            with open(os.path.join(esp32_dir, fname), "rb") as f:
+                res = vision_engine.analyze_image(f.read())
+            self.assertEqual(res["species_identity"], exp_sp)
+            self.assertNotEqual(res["visible_spoilage_classification"], "No visible spoilage detected", f"{fname} missed spoilage")
+            change_types = {pc["type"] for pc in res.get("physical_changes", [])}
+            self.assertIn("necrotic_rot", change_types, f"necrotic_rot missing for {fname}: {change_types}")
+            self.assertIn("bruising_patch", change_types, f"bruising_patch missing for {fname}: {change_types}")
+
+        # 3. Shriveled / wrinkled rotting peach
+        with open(os.path.join(specimens_dir, "peach_rotting.jpg"), "rb") as f:
+            res_peach = vision_engine.analyze_image(f.read())
+        self.assertEqual(res_peach["species_identity"], "Peach")
+        self.assertNotEqual(res_peach["visible_spoilage_classification"], "No visible spoilage detected")
+        peach_changes = {pc["type"] for pc in res_peach.get("physical_changes", [])}
+        self.assertIn("wrinkled_skin", peach_changes, f"wrinkled_skin missing for peach_rotting.jpg: {peach_changes}")
+
+        # 4. Clean produce must report zero physical spoilage changes
+        with open(os.path.join(self.img_dir, "1.jpg"), "rb") as f:
+            res_fresh = vision_engine.analyze_image(f.read())
+        self.assertEqual(res_fresh.get("physical_changes", []), [])
+
 
 if __name__ == "__main__":
 

@@ -39,9 +39,10 @@ import {
   Phone,
   Trash2
 } from 'lucide-react';
+import axios from 'axios';
 import AddMenuItemModal from './AddMenuItemModal';
 import AddReservationModal from './AddReservationModal';
-import axios from 'axios';
+import { MAIN_MENU_CATEGORIES, mapToMainMenuCategory } from '../data/menuCategories';
 const DEFAULT_MENU = [
   {
     id: "menu-01",
@@ -487,15 +488,18 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
   const [tables, setTables] = useState(DEFAULT_TABLES);
   const [stats, setStats] = useState(DEFAULT_STATS);
   const [loading, setLoading] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedCategory, setSelectedCategory] = useState("All");
   const [showNewOrderModal, setShowNewOrderModal] = useState(false);
   const [showAddMenuItemModal, setShowAddMenuItemModal] = useState(false);
+  // Search & Pagination States for POS Menu Catalog
+  const [dishSearch, setDishSearch] = useState("");
+  const [currentDishPage, setCurrentDishPage] = useState(1);
+  const dishesPerPage = 6;
   const [showAddReservationModal, setShowAddReservationModal] = useState(false);
   const [reservations, setReservations] = useState(DEFAULT_RESERVATIONS);
   const [reservationSearch, setReservationSearch] = useState("");
   const [reservationStatusFilter, setReservationStatusFilter] = useState("all");
   const [reservationDateFilter, setReservationDateFilter] = useState("");
-  
   // Single-Page Sub-View State (when in Admin mode): 'pos_menu' | 'tables_map' | 'kds' | 'orders_ledger'
   const [adminActiveTab, setAdminActiveTab] = useState(
     viewMode !== 'all' ? viewMode : (isCashier ? 'pos_menu' : isStaff ? 'kds' : 'pos_menu')
@@ -756,9 +760,9 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
     }
   };
 
-  const filteredMenu = selectedCategory === "all"
+  const filteredMenu = selectedCategory === "All"
     ? menu
-    : menu.filter(m => m.category.toLowerCase().includes(selectedCategory.toLowerCase()));
+    : menu.filter(m => mapToMainMenuCategory(m.category, m.name) === selectedCategory);
 
   const pendingOrders = orders.filter(o => o.status === 'pending');
   const inPrepOrders = orders.filter(o => o.status === 'in_prep');
@@ -1017,11 +1021,15 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
             {/* Category Filter Pills & Add New Item Button */}
             <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                {["all", "main", "seafood", "salad", "dessert", "beverage"].map(cat => (
+                {["All", ...MAIN_MENU_CATEGORIES].map(cat => (
                   <button
                     key={cat}
-                    onClick={() => setSelectedCategory(cat)}
-                    className={`px-3 py-1.5 sm:px-3.5 rounded-xl text-xs font-bold capitalize transition-all whitespace-nowrap ${
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      setCurrentDishPage(1);
+                    }}
+                    className={`px-3 py-1.5 sm:px-3.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
                       selectedCategory === cat
                         ? 'bg-emerald-700 text-white shadow-sm'
                         : 'bg-[#f0f5f2] dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-700 border border-[#d1ded5] dark:border-slate-700'
@@ -1214,7 +1222,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
             <div>
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                 <ChefHat className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                Kitchen Display System (KDS) Live Tickets
+                Kitchen Display System Live Tickets
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                 {isStaff 
