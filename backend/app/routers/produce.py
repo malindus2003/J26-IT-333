@@ -65,6 +65,9 @@ def _build_produce_response(results: Dict[str, Any], category: str, source: str 
         # Model A: Fruit & Vegetable Identification
         "identification": {
             "species": results.get("species_identity", results.get("identified_produce", "Unknown")),
+            "full_name": results.get("produce_full_name", results.get("identified_produce", "Unknown")),
+            "display_name": results.get("produce_display_name", results.get("identified_produce", "Unknown")),
+            "detected_objects": results.get("detected_objects", []),
             "confidence": results.get("produce_confidence", 0.0),
             "is_supported": results.get("is_supported_produce", False),
             "scientific_name": results.get("scientific_name", ""),
@@ -85,7 +88,8 @@ def _build_produce_response(results: Dict[str, Any], category: str, source: str 
             "is_uncertain": results.get("is_uncertain", False),
             "mould_detected": results.get("mould_detected", False),
             "mould_confidence": results.get("mould_confidence", 0.0),
-            "detected_defects": results.get("defect_types", ["None"])
+            "detected_defects": results.get("defect_types", ["None"]),
+            "physical_changes": results.get("physical_changes", [])
         },
 
         # Model C: Remaining Shelf-Life Estimation (in Days & Hours)
@@ -111,6 +115,7 @@ def _build_produce_response(results: Dict[str, Any], category: str, source: str 
             "surface_analysis": results.get("surface_analysis", {}),
             "color_profile_analysis": results.get("color_profile_analysis", {}),
             "bounding_boxes": results.get("bounding_boxes", []),
+            "physical_changes": results.get("physical_changes", []),
             "mould_coverage_pct": results.get("mould_coverage", 0.0),
             "discoloration_score": results.get("discoloration_score", 0.0),
             "texture_degradation_pct": results.get("texture_degradation", 0.0),
@@ -216,6 +221,20 @@ async def analyze_produce_image(
     }
     _save_to_inspection_history(history_entry)
 
+    try:
+        from .inventory import update_inventory_from_inspection
+        recs = response_data.get("action_recommendations")
+        rec = recs[0] if recs else None
+        update_inventory_from_inspection(
+            response_data["identification"]["species"],
+            response_data["spoilage"]["probability"],
+            response_data["shelf_life"]["remaining_hours"],
+            response_data["spoilage"]["risk_level"],
+            rec
+        )
+    except Exception:
+        pass
+
     return response_data
 
 
@@ -236,7 +255,7 @@ async def capture_produce_from_esp32(payload: ESP32CapturePayload):
             clean_url,
             headers={"User-Agent": "GreenPulse-ESP32-Capture-Client/2.3"}
         )
-        with urllib.request.urlopen(req, timeout=7.0) as resp:
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
             image_bytes = resp.read()
             if not image_bytes or len(image_bytes) < 100:
                 raise HTTPException(status_code=502, detail="Empty frame received from ESP32-CAM module")
@@ -254,7 +273,7 @@ async def capture_produce_from_esp32(payload: ESP32CapturePayload):
         )
 
     results = vision_engine.analyze_image(image_bytes, category=payload.category)
-    b64_str = base64.b64encode(image_bytes).decode("utf-8")
+    b64_str = results.get("enhanced_image_base64") or base64.b64encode(image_bytes).decode("utf-8")
     data_url = f"data:image/jpeg;base64,{b64_str}"
 
     response_data = _build_produce_response(results, payload.category, source=f"ESP32-CAM ({payload.device_id})")

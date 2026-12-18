@@ -39,9 +39,9 @@ import {
   Phone,
   Trash2
 } from 'lucide-react';
+import axios from 'axios';
 import AddMenuItemModal from './AddMenuItemModal';
 import AddReservationModal from './AddReservationModal';
-import axios from 'axios';
 const DEFAULT_MENU = [
   {
     id: "menu-01",
@@ -490,17 +490,15 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [showNewOrderModal, setShowNewOrderModal] = useState(false);
   const [showAddMenuItemModal, setShowAddMenuItemModal] = useState(false);
+  // Search & Pagination States for POS Menu Catalog
+  const [dishSearch, setDishSearch] = useState("");
+  const [currentDishPage, setCurrentDishPage] = useState(1);
+  const dishesPerPage = 6;
   const [showAddReservationModal, setShowAddReservationModal] = useState(false);
   const [reservations, setReservations] = useState(DEFAULT_RESERVATIONS);
   const [reservationSearch, setReservationSearch] = useState("");
   const [reservationStatusFilter, setReservationStatusFilter] = useState("all");
   const [reservationDateFilter, setReservationDateFilter] = useState("");
-  
-  // Search & Pagination States for POS Menu Catalog
-  const [dishSearch, setDishSearch] = useState("");
-  const [currentDishPage, setCurrentDishPage] = useState(1);
-  const dishesPerPage = 6;
-
   // Single-Page Sub-View State (when in Admin mode): 'pos_menu' | 'tables_map' | 'kds' | 'orders_ledger'
   const [adminActiveTab, setAdminActiveTab] = useState(
     viewMode !== 'all' ? viewMode : (isCashier ? 'pos_menu' : isStaff ? 'kds' : 'pos_menu')

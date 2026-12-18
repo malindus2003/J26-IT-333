@@ -94,7 +94,98 @@ export default function InventoryHealthTable({
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const filteredItems = items.filter(item => {
+  // Load storage box data from localStorage and keep synced
+  const [storageBoxes, setStorageBoxes] = useState(() => {
+    try {
+      const saved = localStorage.getItem('smart_restaurant_storages');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  React.useEffect(() => {
+    const syncStorages = () => {
+      try {
+        const saved = localStorage.getItem('smart_restaurant_storages');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) setStorageBoxes(parsed);
+        }
+      } catch {}
+    };
+    window.addEventListener('storage', syncStorages);
+    const timer = setInterval(syncStorages, 3000);
+    return () => {
+      window.removeEventListener('storage', syncStorages);
+      clearInterval(timer);
+    };
+  }, []);
+
+  // Merge storage box items with backend inventory items
+  const mergedItems = React.useMemo(() => {
+    const storageItems = storageBoxes
+      .filter(s => s && s.assignedProduce?.produceName)
+      .map((s, idx) => {
+        const cv = s.assignedProduce.cvResult || {};
+        const sz = (s.name || "").toLowerCase();
+        const matchedZone = zones.find(z => {
+          const zn = (z.name || "").toLowerCase();
+          const zid = (z.id || "").toLowerCase();
+          return z.id === s.zone_id || z.id === s.id || sz.includes(zid) || zn.includes(sz) || sz.includes(zn) ||
+            (sz.includes("1") && zn.includes("1")) || (sz.includes("2") && zn.includes("2")) ||
+            (sz.includes("3") && zn.includes("3")) || (sz.includes("4") && zn.includes("4"));
+        }) || zones[idx];
+
+        const isLive = Boolean(matchedZone?.sensor_online);
+        let sensorScore = 0;
+        if (isLive) {
+          const curTemp = Number(matchedZone?.current_temp ?? s.current_temp ?? 11.0);
+          const tgtTemp = Number(matchedZone?.target_temp ?? s.target_temp ?? 11.0);
+          const tempDev = Math.max(0, curTemp - tgtTemp);
+          const vocExcess = Math.max(0, Number(matchedZone?.voc ?? s.voc ?? 0.32) - 0.35);
+          const co2Excess = Math.max(0, Number(matchedZone?.co2 ?? s.co2 ?? 450) - 900);
+          const curHum = Number(matchedZone?.current_humidity ?? s.current_humidity ?? 90.0);
+          const humPenalty = curHum < 75 ? (75 - curHum) * 0.8 : (curHum > 95 ? (curHum - 95) * 2.0 : 0);
+          sensorScore = Math.min(100, Math.round(tempDev * 3.5 + vocExcess * 25.0 + (co2Excess / 1000.0) * 20.0 + humPenalty));
+        }
+
+        const visualScore = Number(cv.visual_spoilage_score ?? cv.spoilage_probability ?? cv.ripeness_percent ?? 15.0);
+        const fusedScore = Math.min(99.0, Math.round(Math.max(visualScore, (sensorScore * 0.40) + (visualScore * 0.60)) * 10) / 10);
+        const baseRsl = cv.remaining_shelf_life_hours !== undefined ? Number(cv.remaining_shelf_life_hours) : 120.0;
+        const isSpoiled = fusedScore >= 75.0 || Boolean(cv.mould_detected) || cv.risk_level === 'Critical';
+        const rslHours = isSpoiled ? 0 : Math.max(0, Math.round((baseRsl * (1 - (sensorScore / 130.0))) * 10) / 10);
+        const riskLevel = isSpoiled ? 'Critical' : (fusedScore >= 50.0 || rslHours <= 24.0 || cv.risk_level === 'High' ? 'High' : 'Low');
+
+        const qtyKg = Number(s.assignedProduce?.quantity_kg ?? 0);
+        const unitPrice = Number(s.assignedProduce?.unit_price_lkr ?? 0);
+        const rawValuation = s.assignedProduce?.stock_valuation_lkr ?? (qtyKg * unitPrice);
+
+        return {
+          id: `storage-box-${s.id}`,
+          name: s.assignedProduce.produceName,
+          category: s.assignedProduce.category || 'Fruits',
+          storage_zone: s.name,
+          batch_number: `CHAMBER-${idx + 1}`,
+          quantity: qtyKg > 0 ? `${qtyKg} kg` : (s.assignedProduce.quantity || 'Not set'),
+          stock_valuation_lkr: isSpoiled ? 0 : Number(rawValuation || 0),
+          storage_duration_hours: 0,
+          spoilage_prob: fusedScore,
+          spoilage_probability: fusedScore,
+          remaining_shelf_life_hours: rslHours,
+          risk_level: riskLevel,
+          image_url: s.assignedProduce.imageUrl || cv.imageUrl,
+          recommendation: cv.spoilage_level_detail?.chef_action || (isSpoiled ? 'Quarantine & discard immediately.' : (riskLevel === 'High' ? 'Divert to kitchen prep today.' : 'Safe for normal FIFO rotation.')),
+          _fromStorageBox: true
+        };
+      });
+
+    return storageItems;
+  }, [storageBoxes, zones]);
+
+  const filteredItems = mergedItems.filter(item => {
     const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           item.batch_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           (item.storage_zone && item.storage_zone.toLowerCase().includes(searchTerm.toLowerCase()));
@@ -106,25 +197,30 @@ export default function InventoryHealthTable({
   // Match item to its physical chamber telemetry
   const getChamberTelemetry = (item) => {
     const sz = (item.storage_zone || "").toLowerCase();
+    const matchedBox = storageBoxes.find(s => (s.name || "").toLowerCase() === sz);
     const matchedZone = zones.find(z => {
       const zn = (z.name || "").toLowerCase();
       const zid = (z.id || "").toLowerCase();
-      return sz.includes(zid) || zn.includes(sz) || sz.includes(zn) ||
-        (sz.includes("storage 1") && zn.includes("1")) ||
-        (sz.includes("storage 2") && zn.includes("2")) ||
-        (sz.includes("storage 3") && zn.includes("3")) ||
-        (sz.includes("storage 4") && zn.includes("4"));
+      return (matchedBox && (z.id === matchedBox.zone_id || z.id === matchedBox.id)) ||
+        sz.includes(zid) || zn.includes(sz) || sz.includes(zn) ||
+        (sz.includes("1") && zn.includes("1")) ||
+        (sz.includes("2") && zn.includes("2")) ||
+        (sz.includes("3") && zn.includes("3")) ||
+        (sz.includes("4") && zn.includes("4"));
     }) || zones[0];
 
-    const temp = item.chamber_temp !== undefined ? item.chamber_temp : (matchedZone?.current_temp ?? item.current_temp ?? 11.4);
-    const humidity = item.chamber_humidity !== undefined ? item.chamber_humidity : (matchedZone?.current_humidity ?? item.current_humidity ?? 90.2);
-    const voc = item.chamber_voc !== undefined ? item.chamber_voc : (matchedZone?.voc ?? item.current_voc ?? 0.32);
-    const co2 = item.chamber_co2 !== undefined ? item.chamber_co2 : (matchedZone?.co2 ?? item.current_co2 ?? 415.0);
-    const status = matchedZone?.status || (temp > 14.5 || voc > 0.8 ? "warning" : "optimal");
-    const node = matchedZone?.node_id || (sz.includes("1") ? "ESP32-NODE-01" : sz.includes("2") ? "ESP32-NODE-02" : "CHAMBER-SENSOR");
+    const isLive = Boolean(matchedZone?.sensor_online);
+    const temp = isLive ? (matchedZone?.current_temp ?? matchedBox?.current_temp) : null;
+    const humidity = isLive ? (matchedZone?.current_humidity ?? matchedBox?.current_humidity) : null;
+    const voc = isLive ? (matchedZone?.voc ?? matchedBox?.voc) : null;
+    const co2 = isLive ? (matchedZone?.co2 ?? matchedBox?.co2) : null;
+    const status = isLive ? (matchedZone?.status || (temp > 14.5 || voc > 0.8 ? "warning" : "optimal")) : "offline";
+    const rawNode = matchedBox?.node_id || matchedZone?.node_id || (sz.includes("1") ? "ESP32-NODE-01" : sz.includes("2") ? "ESP32-NODE-02" : "CHAMBER-SENSOR");
+    const node = rawNode.replace(/\s*\((Active|Offline)\)\s*$/i, "");
 
     return {
-      chamberName: matchedZone?.name || item.storage_zone || "Storage 1: Tropical Chiller",
+      chamberName: matchedBox?.name || matchedZone?.name || item.storage_zone || "Storage 1: Tropical Chiller",
+      isLive,
       temp,
       humidity,
       voc,
@@ -135,6 +231,10 @@ export default function InventoryHealthTable({
   };
 
   const handleDeleteItem = async (itemId) => {
+    if (String(itemId).startsWith('storage-box-')) {
+      showToast("Manage storage chambers directly in Chamber Inspector.");
+      return;
+    }
     try {
       await axios.delete(`http://localhost:8000/api/inventory/items/${itemId}`);
       showToast("Batch removed from inventory.");
@@ -398,9 +498,9 @@ export default function InventoryHealthTable({
             ) : (
               filteredItems.map((item) => {
                 const telemetry = getChamberTelemetry(item);
+                const spoilageScore = item.spoilage_prob ?? item.spoilage_probability ?? 15.0;
                 const isQuarantine = item.is_quarantine || item.risk_level === 'Critical' || (item.remaining_shelf_life_hours <= 0);
-                const isNearSpoil = (item.spoilage_prob >= 70.0 || item.is_smart_fifo_target || item.risk_level === 'High') && !isQuarantine;
-                const spoilageScore = item.spoilage_prob || 15.0;
+                const isNearSpoil = (spoilageScore >= 50.0 || item.is_smart_fifo_target || item.risk_level === 'High') && !isQuarantine;
 
                 return (
                   <tr 
@@ -443,7 +543,7 @@ export default function InventoryHealthTable({
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono font-medium mt-0.5">
-                            {item.batch_number} • <span className="text-slate-400">Stored {item.storage_duration_hours}h ago</span>
+                            {item.batch_number} • <span className="text-slate-400">{item._fromStorageBox ? 'Live Chamber' : `Stored ${item.storage_duration_hours}h ago`}</span>
                           </div>
                         </div>
                       </div>
@@ -455,7 +555,14 @@ export default function InventoryHealthTable({
                         <span className="font-extrabold text-xs text-slate-900 dark:text-white">
                           {telemetry.chamberName.split('(')[0].trim()}
                         </span>
-                        <span className={`h-1.5 w-1.5 rounded-full ${telemetry.status === 'warning' ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'}`} />
+                        <span className={`h-1.5 w-1.5 rounded-full ${
+                          !telemetry.isLive
+                            ? 'bg-rose-500'
+                            : (telemetry.status === 'warning' ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500')
+                        }`} />
+                        {!telemetry.isLive && (
+                          <span className="text-[9px] font-bold text-rose-600 dark:text-rose-400">Offline</span>
+                        )}
                       </div>
 
                       {/* Chamber IoT Telemetry Matrix Pill */}
@@ -463,16 +570,16 @@ export default function InventoryHealthTable({
                         <div className="flex items-center justify-between gap-2">
                           <span className="flex items-center gap-1 text-slate-800 dark:text-slate-200 font-bold">
                             <Thermometer className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                            {telemetry.temp}°C
+                            {telemetry.isLive && telemetry.temp !== null ? `${telemetry.temp}°C` : '--°C'}
                           </span>
                           <span className="flex items-center gap-1">
                             <Droplets className="h-3 w-3 text-teal-600 dark:text-teal-400" />
-                            {telemetry.humidity}%
+                            {telemetry.isLive && telemetry.humidity !== null ? `${telemetry.humidity}%` : '--%'}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400 font-mono pt-0.5 border-t border-slate-200 dark:border-slate-700">
-                          <span>VOC: {telemetry.voc}ppm</span>
-                          <span>CO₂: {telemetry.co2}ppm</span>
+                          <span>VOC: {telemetry.isLive && telemetry.voc !== null ? `${telemetry.voc}ppm` : '--'}</span>
+                          <span>CO₂: {telemetry.isLive && telemetry.co2 !== null ? `${telemetry.co2}ppm` : '--'}</span>
                         </div>
                       </div>
                     </td>
@@ -487,7 +594,7 @@ export default function InventoryHealthTable({
                           <span className="text-rose-600 dark:text-rose-400 font-bold">Rs. 0.00 (Quarantined)</span>
                         ) : (
                           <span className="text-emerald-800 dark:text-emerald-400">
-                            Rs. {item.stock_valuation_lkr ? item.stock_valuation_lkr.toLocaleString() : '4,500'}
+                            Rs. {(item.stock_valuation_lkr ?? 0).toLocaleString()}
                           </span>
                         )}
                       </div>
@@ -526,7 +633,7 @@ export default function InventoryHealthTable({
 
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
                         <Sparkles className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                        <span>CV + IoT Telemetry Synced</span>
+                        <span>{telemetry.isLive ? 'CV + IoT Telemetry Synced' : 'CV Inspection (IoT Offline)'}</span>
                       </div>
                     </td>
 

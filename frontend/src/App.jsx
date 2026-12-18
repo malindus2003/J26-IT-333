@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import Header, { getModulesForRole } from './components/Header';
@@ -7,10 +7,9 @@ import StorageZoneTelemetry from './components/StorageZoneTelemetry';
 import VisionInspector from './components/VisionInspector';
 import MultiModalAssessor from './components/MultiModalAssessor';
 import InventoryHealthTable from './components/InventoryHealthTable';
-import StatsCards from './components/StatsCards';
 import ActionRecommendations from './components/ActionRecommendations';
 import AlertNotificationCenter from './components/AlertNotificationCenter';
-import ESP32Simulator from './components/ESP32Simulator';
+import HardwareThresholdManager from './components/HardwareThresholdManager';
 import ErrorBoundary from './components/ErrorBoundary';
 import DemandForecastingDashboard from './components/DemandForecastingDashboard';
 import KitchenStaffDashboard from './components/KitchenStaffDashboard';
@@ -43,11 +42,11 @@ const SPOILAGE_SUBPARTS = [
   },
   {
     id: 'simulator',
-    title: 'ESP32 Hardware Telemetry Simulator',
-    shortTitle: 'ESP32 Simulator',
-    description: 'Hardware simulation tool to test gas thresholds, anomaly alerts & sensor spikes',
-    icon: Sparkles,
-    badge: 'Hardware Test',
+    title: 'Hardware & Alert Threshold Manager',
+    shortTitle: 'Hardware & Thresholds',
+    description: 'Manage physical ESP32 / ESP32-CAM connections and customize per-chamber alert thresholds',
+    icon: Cpu,
+    badge: 'Hardware Config',
     badgeColor: 'bg-teal-100 dark:bg-teal-950/60 text-teal-900 dark:text-teal-300 border-teal-300 dark:border-teal-700'
   }
 ];
@@ -189,6 +188,40 @@ export default function App() {
 
   const handleVisionInspectionComplete = (features) => {
     setCurrentVisionFeatures(features);
+    if (!features) return;
+    const produceName = features.identified_produce || features.produce || features.name;
+    if (!produceName || produceName.toLowerCase().includes("unknown")) return;
+
+    const prob = typeof features.spoilage_probability === "number" ? features.spoilage_probability : (features.spoilage_score || 15.0);
+    const rsl = typeof features.remaining_shelf_life_hours === "number" ? features.remaining_shelf_life_hours : 72.0;
+    const risk = features.risk_level || (prob >= 75 ? "Critical" : (prob >= 50 ? "High" : "Low"));
+
+    setInventoryItems(prev => {
+      const idx = prev.findIndex(item => 
+        item.name.toLowerCase().includes(produceName.toLowerCase()) || 
+        produceName.toLowerCase().includes(item.name.toLowerCase())
+      );
+      if (idx >= 0) {
+        const updated = [...prev];
+        updated[idx] = {
+          ...updated[idx],
+          spoilage_prob: prob,
+          remaining_shelf_life_hours: rsl,
+          risk_level: risk,
+          status: risk === "Critical" ? "Critical (Quarantine Required)" : (risk === "High" ? "Near Spoilage (~75%) - Prioritize FIFO" : "Fresh Inspection Verified"),
+          recommendation: features.action_recommendation || (risk === "Critical" ? "Quarantine immediately to prevent cross-contamination." : "Optimal quality.")
+        };
+        return updated;
+      }
+      return prev;
+    });
+
+    // Re-sync with backend inventory
+    axios.get("http://localhost:8000/api/inventory/items")
+      .then(res => {
+        if (res.data?.items?.length > 0) setInventoryItems(res.data.items);
+      })
+      .catch(() => {});
   };
 
   const handleLoginSuccess = (user) => {
@@ -218,11 +251,92 @@ export default function App() {
     setActiveModule('executive');
   };
 
-  const activeCriticalCount = recommendations.filter(
+  const liveChamberAlerts = React.useMemo(() => {
+    let savedStorages = [];
+    try {
+      const raw = localStorage.getItem('smart_restaurant_storages');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) savedStorages = parsed;
+      }
+    } catch {}
+
+    return savedStorages
+      .filter(s => s && s.assignedProduce?.produceName)
+      .map((s, idx) => {
+        const matchedZone = zones.find(z =>
+          z.id === s.zone_id ||
+          z.id === s.id ||
+          (s.name && z.name && s.name.toLowerCase().includes(z.name.toLowerCase().slice(0, 6)))
+        ) || zones[idx];
+
+        const isLive = Boolean(matchedZone?.sensor_online);
+        const nodeId = (s.node_id || matchedZone?.node_id || `ESP32-NODE-0${idx + 1}`).replace(/\s*\((Active|Offline)\)\s*$/i, '');
+        const status = isLive ? (matchedZone?.status || s.status || 'optimal') : 'offline';
+
+        let sensorScore = 0;
+        if (isLive) {
+          const curTemp = Number(matchedZone?.current_temp ?? s.current_temp ?? 11.0);
+          const tgtTemp = Number(matchedZone?.target_temp ?? s.target_temp ?? 11.0);
+          const tempDev = Math.max(0, curTemp - tgtTemp);
+          const vocExcess = Math.max(0, Number(matchedZone?.voc ?? s.voc ?? 0.32) - 0.35);
+          const co2Excess = Math.max(0, Number(matchedZone?.co2 ?? s.co2 ?? 450) - 900);
+          const curHum = Number(matchedZone?.current_humidity ?? s.current_humidity ?? 90.0);
+          const humPenalty = curHum < 75 ? (75 - curHum) * 0.8 : (curHum > 95 ? (curHum - 95) * 2.0 : 0);
+          sensorScore = Math.min(100, Math.round(tempDev * 3.5 + vocExcess * 25.0 + (co2Excess / 1000.0) * 20.0 + humPenalty));
+        }
+
+        const cv = s.assignedProduce?.cvResult || {};
+        const visualScore = Number(cv.visual_spoilage_score ?? cv.spoilage_probability ?? cv.ripeness_percent ?? 15.0);
+        const fusedScore = Math.min(99.0, Math.round(Math.max(visualScore, (sensorScore * 0.40) + (visualScore * 0.60)) * 10) / 10);
+        const baseRsl = cv.remaining_shelf_life_hours !== undefined ? Number(cv.remaining_shelf_life_hours) : 120.0;
+        const isSpoiled = fusedScore >= 75.0 || Boolean(cv.mould_detected) || cv.risk_level === 'Critical';
+        const rslHours = isSpoiled ? 0 : Math.max(0, Math.round((baseRsl * (1 - (sensorScore / 130.0))) * 10) / 10);
+        const riskLevel = isSpoiled ? 'Critical' : (fusedScore >= 50.0 || rslHours <= 24.0 || cv.risk_level === 'High' ? 'High' : 'Low');
+
+        if (riskLevel === 'Low' && !(isLive && status === 'warning')) return null;
+
+        const isCritical = riskLevel === 'Critical';
+        const isHigh = riskLevel === 'High';
+        const curT = matchedZone?.current_temp ?? s.current_temp;
+        const curH = matchedZone?.current_humidity ?? s.current_humidity;
+        const curV = matchedZone?.voc ?? s.voc;
+        const telemetryStrip = isLive
+          ? `T: ${curT ?? '--'}°C | H: ${curH ?? '--'}% | VOC: ${curV ?? '--'}ppm`
+          : `IoT Sensor Offline (${nodeId})`;
+
+        return {
+          id: `live-chamber-alert-${s.id}`,
+          type: isCritical ? 'FOOD_SAFETY_QUARANTINE' : (isHigh ? 'NEAR_SPOILAGE_FIFO' : 'CHAMBER_DRIFT_WARNING'),
+          category: 'Spoilage',
+          severity: isCritical ? 'critical' : (isHigh ? 'high' : 'medium'),
+          zone: s.name,
+          item_name: s.assignedProduce.produceName,
+          image_url: s.assignedProduce.imageUrl || cv.imageUrl || null,
+          title: isCritical
+            ? `Quarantine Hazard: ${s.assignedProduce.produceName}`
+            : (isHigh ? `Near Spoilage Priority: ${s.assignedProduce.produceName}` : `Chamber Drift Warning: ${s.name}`),
+          message: isCritical
+            ? `Spoilage probability reached ${fusedScore}%. Zero remaining shelf-life.`
+            : (isHigh ? `Spoilage index at ${fusedScore}% with ${rslHours}h remaining shelf-life.` : `Live chamber telemetry detected thermal or gas drift.`),
+          spoilage_prob: fusedScore,
+          rsl_hours: rslHours,
+          chamber_telemetry: telemetryStrip,
+          suggested_action: cv.spoilage_level_detail?.chef_action || (isCritical
+            ? `Isolate & discard ${s.assignedProduce.produceName} from ${s.name} immediately.`
+            : `Divert ${s.assignedProduce.produceName} to kitchen prep within ${Math.max(1, Math.round(rslHours))}h.`),
+          status: 'active',
+          timestamp: 'Live'
+        };
+      })
+      .filter(Boolean);
+  }, [zones, activeModule, showAlertsCenter]);
+
+  const activeCriticalCount = liveChamberAlerts.filter(
     r => r.severity === 'critical' && r.status !== 'resolved'
   ).length;
 
-  const totalActiveAlertCount = recommendations.filter(
+  const totalActiveAlertCount = liveChamberAlerts.filter(
     r => r.status !== 'resolved'
   ).length;
 
@@ -245,7 +359,7 @@ export default function App() {
         activeModule={activeModule}
         onSelectModule={setActiveModule}
         currentRole={currentRole}
-        stats={stats}
+        stats={{ ...stats, critical_batches: activeCriticalCount }}
         onRefresh={fetchAllData}
         activeAlertCount={totalActiveAlertCount}
         onOpenAlerts={() => setShowAlertsCenter(true)}
@@ -262,6 +376,8 @@ export default function App() {
         {activeModule === 'executive' && (
           <CentralExecutiveDashboard
             stats={stats}
+            zones={zones}
+            inventory={inventoryItems}
             recommendations={recommendations}
             onNavigateModule={setActiveModule}
             onNavigateToSpoilage={handleNavigateToSpoilage}
@@ -286,6 +402,59 @@ export default function App() {
           <div className="space-y-6">
             
             {/* Inventory Overview Summary Banner */}
+            {(() => {
+              let storageBoxes = [];
+              try {
+                const raw = localStorage.getItem('smart_restaurant_storages');
+                if (raw) {
+                  const parsed = JSON.parse(raw);
+                  if (Array.isArray(parsed)) storageBoxes = parsed.filter(s => s && s.assignedProduce?.produceName);
+                }
+              } catch {}
+
+              const boxMetrics = storageBoxes.map((s, idx) => {
+                const cv = s.assignedProduce?.cvResult || {};
+                const sz = (s.name || "").toLowerCase();
+                const matchedZone = zones.find(z => {
+                  const zn = (z.name || "").toLowerCase();
+                  const zid = (z.id || "").toLowerCase();
+                  return z.id === s.zone_id || z.id === s.id || sz.includes(zid) || zn.includes(sz) || sz.includes(zn) ||
+                    (sz.includes("1") && zn.includes("1")) || (sz.includes("2") && zn.includes("2")) ||
+                    (sz.includes("3") && zn.includes("3")) || (sz.includes("4") && zn.includes("4"));
+                }) || zones[idx];
+
+                const isLive = Boolean(matchedZone?.sensor_online);
+                let sensorScore = 0;
+                if (isLive) {
+                  const curTemp = Number(matchedZone?.current_temp ?? s.current_temp ?? 11.0);
+                  const tgtTemp = Number(matchedZone?.target_temp ?? s.target_temp ?? 11.0);
+                  const tempDev = Math.max(0, curTemp - tgtTemp);
+                  const vocExcess = Math.max(0, Number(matchedZone?.voc ?? s.voc ?? 0.32) - 0.35);
+                  const co2Excess = Math.max(0, Number(matchedZone?.co2 ?? s.co2 ?? 450) - 900);
+                  const curHum = Number(matchedZone?.current_humidity ?? s.current_humidity ?? 90.0);
+                  const humPenalty = curHum < 75 ? (75 - curHum) * 0.8 : (curHum > 95 ? (curHum - 95) * 2.0 : 0);
+                  sensorScore = Math.min(100, Math.round(tempDev * 3.5 + vocExcess * 25.0 + (co2Excess / 1000.0) * 20.0 + humPenalty));
+                }
+
+                const visualScore = Number(cv.visual_spoilage_score ?? cv.spoilage_probability ?? cv.ripeness_percent ?? 15.0);
+                const fusedScore = Math.min(99.0, Math.round(Math.max(visualScore, (sensorScore * 0.40) + (visualScore * 0.60)) * 10) / 10);
+                const baseRsl = cv.remaining_shelf_life_hours !== undefined ? Number(cv.remaining_shelf_life_hours) : 120.0;
+                const isSpoiled = fusedScore >= 75.0 || Boolean(cv.mould_detected) || cv.risk_level === 'Critical';
+                const rslHours = isSpoiled ? 0 : Math.max(0, Math.round((baseRsl * (1 - (sensorScore / 130.0))) * 10) / 10);
+                const riskLevel = isSpoiled ? 'Critical' : (fusedScore >= 50.0 || rslHours <= 24.0 || cv.risk_level === 'High' ? 'High' : 'Low');
+                const qtyKg = Number(s.assignedProduce?.quantity_kg ?? 0);
+                const unitPrice = Number(s.assignedProduce?.unit_price_lkr ?? 0);
+                const rawValuation = s.assignedProduce?.stock_valuation_lkr ?? (qtyKg * unitPrice);
+                const valuation = isSpoiled ? 0 : Number(rawValuation || 0);
+                return { riskLevel, valuation };
+              });
+
+              const totalBatches = boxMetrics.length;
+              const fifoTargets = boxMetrics.filter(b => b.riskLevel === 'High').length;
+              const criticalBatches = boxMetrics.filter(b => b.riskLevel === 'Critical').length;
+              const totalValuation = boxMetrics.reduce((acc, b) => acc + b.valuation, 0);
+
+              return (
             <div className="glass-panel p-6 rounded-2xl relative overflow-hidden bg-white dark:bg-slate-900 border border-[#d1ded5] dark:border-slate-800 shadow-sm space-y-4">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
@@ -299,7 +468,7 @@ export default function App() {
                     Perishable Inventory & Stock Valuation Matrix
                   </h2>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 font-medium max-w-2xl leading-relaxed">
-                    Continuous monitoring of perishable produce batches across 4 climate-controlled chambers (Fruits & Vegetables) with automated Smart FIFO consumption for orders.
+                    Continuous monitoring of perishable produce batches across {totalBatches} climate-controlled chamber{totalBatches === 1 ? '' : 's'} (Fruits &amp; Vegetables) with automated Smart FIFO consumption for orders.
                   </p>
                 </div>
               </div>
@@ -308,14 +477,14 @@ export default function App() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#e1eae4] dark:border-slate-800">
                 <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700">
                   <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Total Active Batches</span>
-                  <div className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">{inventoryItems.length}</div>
-                  <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold">Monitored 24/7 across 4 chambers</span>
+                  <div className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">{totalBatches}</div>
+                  <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold">Monitored 24/7 across {totalBatches} chamber{totalBatches === 1 ? '' : 's'}</span>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700">
                   <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Smart FIFO Targets (Low RSL)</span>
                   <div className="text-2xl font-black text-amber-700 dark:text-amber-400 mt-0.5">
-                    {inventoryItems.filter(i => i.is_smart_fifo_target || i.risk_level === 'High').length}
+                    {fifoTargets}
                   </div>
                   <span className="text-[10px] text-amber-800 dark:text-amber-400 font-medium">Prioritized for incoming kitchen orders</span>
                 </div>
@@ -323,7 +492,7 @@ export default function App() {
                 <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700">
                   <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Critical Quarantine Batches</span>
                   <div className="text-2xl font-black text-rose-700 dark:text-rose-400 mt-0.5">
-                    {inventoryItems.filter(i => i.risk_level === 'Critical').length}
+                    {criticalBatches}
                   </div>
                   <span className="text-[10px] text-rose-800 dark:text-rose-400 font-medium">Locked / Cannot be used in recipes</span>
                 </div>
@@ -331,12 +500,14 @@ export default function App() {
                 <div className="p-3.5 rounded-xl bg-[#f8faf9] dark:bg-slate-800/80 border border-[#d1ded5] dark:border-slate-700">
                   <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Estimated Stock Valuation</span>
                   <div className="text-2xl font-black text-emerald-800 dark:text-emerald-400 mt-0.5">
-                    Rs. {inventoryItems.reduce((acc, it) => acc + (it.stock_valuation_lkr || 4500), 0).toLocaleString()}
+                    Rs. {totalValuation.toLocaleString()}
                   </div>
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Live inventory asset worth</span>
                 </div>
               </div>
             </div>
+              );
+            })()}
 
             {/* Inventory Health Matrix Table */}
             <InventoryHealthTable
@@ -449,8 +620,6 @@ export default function App() {
 
             </div>
 
-            <StatsCards stats={stats} isDarkMode={isDarkMode} />
-
             {/* Sub-View 1: Optical Camera Scanner & CV Bounding Box Inspector */}
             {spoilageSubTab === 'vision' && (
               <div className="space-y-4 sm:space-y-6 animate-fade-in">
@@ -479,13 +648,12 @@ export default function App() {
               </div>
             )}
 
-            {/* Sub-View 3: ESP32 Hardware Simulator */}
+            {/* Sub-View 3: Hardware & Alert Threshold Manager */}
             {spoilageSubTab === 'simulator' && (
               <div className="space-y-4 sm:space-y-6 animate-fade-in">
-                <ESP32Simulator
+                <HardwareThresholdManager
                   zones={zones}
-                  onTelemetrySent={fetchAllData}
-                  isDarkMode={isDarkMode}
+                  onUpdated={fetchAllData}
                 />
               </div>
             )}
@@ -514,7 +682,7 @@ export default function App() {
       <AlertNotificationCenter
         isOpen={showAlertsCenter}
         onClose={() => setShowAlertsCenter(false)}
-        recommendations={recommendations}
+        recommendations={liveChamberAlerts}
         onRefresh={fetchAllData}
         onNavigateToSpoilage={handleNavigateToSpoilage}
         onNavigateModule={setActiveModule}

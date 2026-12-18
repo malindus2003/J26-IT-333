@@ -10,6 +10,7 @@ class SensorReading(BaseModel):
     co2: float = Field(..., description="Carbon Dioxide in ppm", example=650.0)
     voc: float = Field(..., description="Volatile Organic Compounds in ppm / IAQ index", example=0.25)
     timestamp: Optional[datetime] = None
+    source: Optional[str] = None
 
 class VisionFeatures(BaseModel):
     category: str = Field(default="Fruits", example="Fruits")
