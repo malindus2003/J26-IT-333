@@ -5,11 +5,13 @@ export const MAIN_MENU_CATEGORIES = [
   'Sides & Accompaniments',
   'Desserts',
   'Beverages',
+  'Pizza',
+  'Seafood',
 ];
 
 /**
  * Maps any legacy, POS, or dataset dish category cleanly onto one of the
- * 6 standard restaurant main categories.
+ * standard restaurant main categories.
  */
 export function mapToMainMenuCategory(rawCategory, dishName = '') {
   const cat = String(rawCategory || '').trim().toLowerCase();
@@ -18,6 +20,12 @@ export function mapToMainMenuCategory(rawCategory, dishName = '') {
   const exactMatch = MAIN_MENU_CATEGORIES.find((c) => c.toLowerCase() === cat);
   if (exactMatch) return exactMatch;
 
+  if (cat.includes('pizza')) {
+    return 'Pizza';
+  }
+  if (cat.includes('seafood')) {
+    return 'Seafood';
+  }
   if (cat.includes('appetizer') || cat.includes('starter') || cat.includes('snack')) {
     return 'Appetizers & Starters';
   }

@@ -791,7 +791,7 @@ export default function OrderManagementDashboard({ onRefresh, isDarkMode, curren
     }
   };
 
-  const POS_MENU_CATEGORIES = [...MAIN_MENU_CATEGORIES, 'Pizza', 'Seafood'];
+  const POS_MENU_CATEGORIES = MAIN_MENU_CATEGORIES;
 
   const filteredMenu = selectedCategory === "All"
     ? menu
