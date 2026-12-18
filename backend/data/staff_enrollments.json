@@ -1,0 +1,18 @@
+{
+  "EMP26": [
+    {
+      "emp_id": "EMP26",
+      "chef_name": "Trainee Oshada",
+      "program_title": "3-Month Supervised Apprenticeship: Seafood Grading, Searing & Wok Mastery",
+      "program_type": "Supervised Apprenticeship",
+      "station": "Seafood",
+      "duration": "3 Months (Supervised)",
+      "mentor": "Executive Chef Kamal (Level 5)",
+      "priority": "CRITICAL",
+      "status": "In Progress",
+      "enrolled_by": "System Administrator",
+      "enrolled_at": "2026-12-18 15:28",
+      "updated_at": "2026-12-18 15:29"
+    }
+  ]
+}

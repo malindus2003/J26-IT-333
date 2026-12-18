@@ -1,0 +1,61 @@
+{
+  "model_name": "Random Forest Ticket Delay Risk Classifier",
+  "algorithm": "sklearn.ensemble.RandomForestClassifier",
+  "samples_total": 1840,
+  "train_samples": 1472,
+  "test_samples": 368,
+  "positive_delay_rate": 0.1217,
+  "features_used": [
+    "station_idx",
+    "queue_length",
+    "active_cooks",
+    "load_per_cook",
+    "chef_skill",
+    "chef_efficiency",
+    "hour_of_day",
+    "is_weekend"
+  ],
+  "accuracy": 0.9538,
+  "precision": 0.8889,
+  "recall": 0.7111,
+  "f1_score": 0.7901,
+  "roc_auc": 0.9872,
+  "cv_5fold_f1": 0.7933,
+  "benchmark_comparison": {
+    "random_forest": {
+      "accuracy": 0.9538,
+      "precision": 0.8889,
+      "recall": 0.7111,
+      "f1_score": 0.7901,
+      "roc_auc": 0.9872,
+      "cv_5fold_f1": 0.7933
+    },
+    "gradient_boosting": {
+      "accuracy": 0.9647,
+      "precision": 0.9211,
+      "recall": 0.7778,
+      "f1_score": 0.8434,
+      "roc_auc": 0.9904,
+      "cv_5fold_f1": 0.8207
+    },
+    "logistic_regression": {
+      "accuracy": 0.962,
+      "precision": 0.878,
+      "recall": 0.8,
+      "f1_score": 0.8372,
+      "roc_auc": 0.9919,
+      "cv_5fold_f1": 0.8244
+    }
+  },
+  "feature_importances": {
+    "station_idx": 0.0261,
+    "queue_length": 0.233,
+    "active_cooks": 0.0415,
+    "load_per_cook": 0.4228,
+    "chef_skill": 0.0925,
+    "chef_efficiency": 0.1254,
+    "hour_of_day": 0.0418,
+    "is_weekend": 0.0168
+  },
+  "trained_at": "2026-12-18 13:04:40"
+}

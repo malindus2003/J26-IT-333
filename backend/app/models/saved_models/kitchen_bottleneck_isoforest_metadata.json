@@ -1,0 +1,67 @@
+{
+  "model_name": "IsolationForest (Unsupervised Anomaly & Surge Detection)",
+  "algorithm": "sklearn.ensemble.IsolationForest",
+  "dataset_days_analyzed": 92,
+  "joint_daily_anomaly_days": 11,
+  "bottleneck_frequency_by_station": {
+    "Pizza Station": 7,
+    "Grill Station": 6,
+    "Cold & Salad Station": 7,
+    "Hot Kitchen / Saute": 4,
+    "Fryer Station": 7
+  },
+  "kds_learned_thresholds": {
+    "Hot Kitchen / Saute": 10,
+    "Grill Station": 3,
+    "Cold & Salad Station": 3,
+    "Pizza Station": 3,
+    "Fryer Station": 2
+  },
+  "kds_station_medians": {
+    "Hot Kitchen / Saute": 4.0,
+    "Grill Station": 1.0,
+    "Cold & Salad Station": 1.0,
+    "Pizza Station": 1.0,
+    "Fryer Station": 0.0
+  },
+  "station_daily_stats": {
+    "Hot Kitchen / Saute": {
+      "mean": 45.3,
+      "median": 46.0,
+      "std_dev": 20.8,
+      "stat_threshold": 76.5
+    },
+    "Grill Station": {
+      "mean": 10.3,
+      "median": 10.0,
+      "std_dev": 5.0,
+      "stat_threshold": 17.9
+    },
+    "Cold & Salad Station": {
+      "mean": 9.6,
+      "median": 10.0,
+      "std_dev": 5.3,
+      "stat_threshold": 17.6
+    },
+    "Pizza Station": {
+      "mean": 8.6,
+      "median": 8.0,
+      "std_dev": 5.2,
+      "stat_threshold": 16.3
+    },
+    "Fryer Station": {
+      "mean": 4.7,
+      "median": 4.0,
+      "std_dev": 3.5,
+      "stat_threshold": 10.0
+    }
+  },
+  "hyperparameters": {
+    "daily_n_estimators": 150,
+    "daily_contamination": 0.12,
+    "kds_n_estimators": 120,
+    "kds_contamination": 0.06,
+    "random_state": 42
+  },
+  "trained_at": "2026-12-02 09:55:46"
+}
