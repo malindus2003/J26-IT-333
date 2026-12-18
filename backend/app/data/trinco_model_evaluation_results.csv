@@ -1,0 +1,17 @@
+Model,MAE (Portions),RMSE,R2,MAPE (%) on Active Orders,CV Best RMSE,Tune Time (s)
+Extra Trees (Tuned),0.3772,0.8553,0.5455,73.18,1.7758,40.7
+Extra Trees (Stage 2 GridSearch),0.3772,0.8553,0.5455,73.18,1.7758,74.9
+Random Forest (Stage 2 GridSearch),0.3507,0.8609,0.5395,75.82,1.7551,24.6
+XGBoost (Stage 2 GridSearch),0.3488,0.8742,0.5252,75.36,1.8355,68.9
+Random Forest (Tuned),0.358,0.8746,0.5247,75.38,1.7731,57.1
+XGBoost (Tuned),0.3493,0.8962,0.501,75.84,1.8288,129.2
+Extra Trees (Default),0.4238,0.9067,0.4892,67.96,,
+XGBoost (Default),0.3571,0.9123,0.4829,78.59,,
+Random Forest (Default),0.4589,0.9235,0.4701,67.67,,
+HistGradientBoosting (Tuned),0.3569,0.9256,0.4678,75.22,1.8217,36.2
+Baseline 2: 7-Day Moving Average,0.3438,0.926,0.4673,76.7,,
+Ridge Linear (Tuned),0.3376,0.9379,0.4535,78.56,1.6928,1.1
+Ridge Linear (Stage 2 GridSearch),0.3379,0.9412,0.4496,78.66,1.6843,1.4
+MLP Neural Network (Tuned),0.4643,0.9585,0.4292,68.9,1.655,73.4
+LightGBM (Tuned),0.3576,1.0681,0.2911,77.32,1.7926,52.0
+Baseline 1: Naive (lag_7),0.4016,1.4341,-0.2778,91.56,,

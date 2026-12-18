@@ -4,7 +4,7 @@ import {
   BarChart3, AlertCircle, ArrowUpRight, ArrowDownRight, RefreshCw, Cpu, 
   Database, Sliders, Layers, Plus, Check, X, Printer, ChefHat, ShieldCheck, 
   Flame, Scale, PieChart, Info, HelpCircle, Activity, ChevronRight, ChevronLeft, ChevronDown, Eye, Play,
-  Zap, Clock, Award, FileText, ToggleLeft, ToggleRight, Sun, Droplets, Utensils,
+  Zap, Clock, Award, FileText, Sun, Droplets, Utensils,
   Users, MapPin
 } from 'lucide-react';
 import { 
@@ -12,12 +12,62 @@ import {
   Tooltip, CartesianGrid, Legend, AreaChart, Area, Cell, PieChart as RechartsPie, Pie
 } from 'recharts';
 import axios from 'axios';
+import { MAIN_MENU_CATEGORIES, mapToMainMenuCategory } from '../data/menuCategories';
+
+const MEAL_SHIFT_OPTIONS = [
+  { value: 'Breakfast', label: 'Breakfast Service (07:00 - 10:30)' },
+  { value: 'Lunch', label: 'Lunch Service (11:30 - 15:00)' },
+  { value: 'Dinner', label: 'Dinner Service (18:30 - 22:30)' },
+  { value: 'Full Day', label: 'Full Day (All Shifts)' }
+];
+
+const buildFallback7DayContext = () => {
+  const days = [];
+  const now = new Date();
+  const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const shortDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(now);
+    dt.setDate(now.getDate() + i);
+    const yyyy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    const dStr = `${yyyy}-${mm}-${dd}`;
+    const dayName = weekdayNames[dt.getDay()];
+    const suffix = i === 0 ? ' (Today)' : i === 1 ? ' (Tomorrow)' : '';
+    days.push({
+      date: dStr,
+      label: `${shortDays[dt.getDay()]}, ${dd} ${shortMonths[dt.getMonth()]}${suffix}`,
+      day_of_week: dayName,
+      is_weekend: [0, 5, 6].includes(dt.getDay()),
+      weather_condition: 'Partly Cloudy & Pleasant',
+      weather_code: 2,
+      temperature_c: 27.5,
+      temperature_max: 30.0,
+      temperature_min: 25.0,
+      rainfall_mm: 0.0,
+      is_live_weather: false,
+      is_holiday: false,
+      is_poya: false,
+      holiday_name: null,
+      special_event: null,
+      is_salary_period: dt.getDate() >= 25 || dt.getDate() <= 2,
+      confirmed_reservations_count: 0,
+      confirmed_reservations_pax: 0,
+      recommended_discount_pct: 0,
+      branch_city: 'Trincomalee'
+    });
+  }
+  return days;
+};
 
 export default function DemandForecastingDashboard({ isDarkMode, currentRole = 'admin' }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'analytics', 'xai', 'simulator', 'retraining', 'closed_loop'
-  const [userRole, setUserRole] = useState(currentRole === 'staff' ? 'staff' : 'admin');
+  const userRole = currentRole === 'staff' ? 'staff' : 'admin';
   const [demandDropdownOpen, setDemandDropdownOpen] = useState(false);
   const demandDropdownRef = useRef(null);
 
@@ -33,10 +83,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
   
   useEffect(() => {
     if (currentRole === 'staff') {
-      setUserRole('staff');
       setActiveTab('overview');
-    } else {
-      setUserRole('admin');
     }
   }, [currentRole]);
   
@@ -48,20 +95,45 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
   const [showPrepSheetModal, setShowPrepSheetModal] = useState(false);
   const [selectedItemIngredients, setSelectedItemIngredients] = useState(null);
 
-  // Simulation State
-  const [simWeather, setSimWeather] = useState('Thunderstorm Monsoon');
-  const [simTemp, setSimTemp] = useState(24);
-  const [simReservations, setSimReservations] = useState(75);
-  const [simHoliday, setSimHoliday] = useState(true);
-  const [simPromo, setSimPromo] = useState(15);
-  const [simDay, setSimDay] = useState('Friday');
+  // Multi-Horizon Planning (today | tomorrow | day_after)
+  const [selectedHorizon, setSelectedHorizon] = useState('today');
+
+  // Simulation State (Date-Driven 7-Day Real Context + Controllable Levers)
+  const [simContextDays, setSimContextDays] = useState(() => buildFallback7DayContext());
+  const [simContextLoading, setSimContextLoading] = useState(false);
+  const [simDate, setSimDate] = useState(() => buildFallback7DayContext()[0].date);
+  const [simReservations, setSimReservations] = useState('40');
+  const [simPromo, setSimPromo] = useState('10');
   const [simShift, setSimShift] = useState('Dinner');
+  const [simErrors, setSimErrors] = useState({ reservations: '', promo: '' });
+  const [simRequestError, setSimRequestError] = useState('');
   const [simResult, setSimResult] = useState(null);
+  const [simSelectedCategory, setSimSelectedCategory] = useState('All');
   const [simulating, setSimulating] = useState(false);
+  const simReservationsInputRef = useRef(null);
+  const simPromoInputRef = useRef(null);
 
   useEffect(() => {
     fetchDemandData();
+    fetchSimulatorContext();
   }, []);
+
+  const fetchSimulatorContext = async () => {
+    try {
+      setSimContextLoading(true);
+      const res = await axios.get("http://localhost:8000/api/demand/simulator-context");
+      if (res.data?.days && res.data.days.length > 0) {
+        setSimContextDays(res.data.days);
+        const firstDay = res.data.days[0];
+        setSimDate(firstDay.date);
+        setSimReservations(String(firstDay.confirmed_reservations_pax ?? 0));
+      }
+    } catch (err) {
+      console.error("Failed to load 7-day simulator context, using fallback:", err);
+    } finally {
+      setSimContextLoading(false);
+    }
+  };
 
   const fetchDemandData = async () => {
     try {
@@ -77,11 +149,20 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
           training_window_days: 90
         },
         contextual_factors: {
-          weather_condition: "Heavy Evening Rain (24°C)",
-          weather_impact: "+18% delivery & comfort food surge",
-          active_promotions: "10% Family Dinner Flash Deal",
-          reservations_booked: 64,
-          local_events: "Inter-University Rugby Match (Nearby Venue)"
+          weather_condition: "Coastal Rain Showers (25.0°C) • Hikkaduwa",
+          weather_impact: "+16% hot soups, kottu & comfort meal surge",
+          active_promotions: "No Active Campaigns (Regular Menu Rates)",
+          promo_impact: "Standard regular pricing (0% surge)",
+          has_active_promo: false,
+          reservations_booked: 0,
+          reservations_pax: 0,
+          reservations_text: "0 Table Reservations (0 Guests)",
+          reservations_impact: "Standard walk-in customer flow (0% reservation lift)",
+          reservations_live: true,
+          local_events: "No Events Scheduled Today",
+          event_impact: "Standard regular dining (0% surge)",
+          weather_live: true,
+          calendar_live: true
         },
         kpi_summary: {
           total_projected_orders: 420,
@@ -255,24 +336,121 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
     }
   };
 
-  const handleRunSimulation = async () => {
+  const validateSimReservations = (rawValue) => {
+    const trimmed = String(rawValue ?? '').trim();
+    if (trimmed === '') {
+      return 'Enter a reservation quantity between 0 and 500 guests.';
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0 || num > 500) {
+      return 'Enter a whole number between 0 and 500 guests.';
+    }
+    return '';
+  };
+
+  const validateSimPromo = (rawValue) => {
+    const trimmed = String(rawValue ?? '').trim();
+    if (trimmed === '') {
+      return 'Enter a discount percentage between 0% and 100%.';
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      return 'Enter a discount percentage between 0% and 100%.';
+    }
+    return '';
+  };
+
+  const selectedSimDayContext = simContextDays.find(d => d.date === simDate) || simContextDays[0];
+
+  const handleSimDateChange = (newDate) => {
+    setSimDate(newDate);
+    const matched = simContextDays.find(d => d.date === newDate);
+    if (matched) {
+      setSimReservations(String(matched.confirmed_reservations_pax ?? 0));
+    }
+    setSimErrors({ reservations: '', promo: '' });
+    setSimRequestError('');
+    setSimResult(null);
+    setSimSelectedCategory('All');
+  };
+
+  const handleSimReservationsInputChange = (rawValue) => {
+    setSimReservations(rawValue);
+    if (simErrors.reservations && !validateSimReservations(rawValue)) {
+      setSimErrors(prev => ({ ...prev, reservations: '' }));
+    }
+  };
+
+  const handleSimPromoInputChange = (rawValue) => {
+    setSimPromo(rawValue);
+    if (simErrors.promo && !validateSimPromo(rawValue)) {
+      setSimErrors(prev => ({ ...prev, promo: '' }));
+    }
+  };
+
+  const handleResetSimulation = () => {
+    const firstDay = simContextDays[0];
+    if (firstDay) {
+      setSimDate(firstDay.date);
+      setSimReservations(String(firstDay.confirmed_reservations_pax ?? 0));
+    } else {
+      setSimReservations('0');
+    }
+    setSimPromo('10');
+    setSimShift('Dinner');
+    setSimErrors({ reservations: '', promo: '' });
+    setSimRequestError('');
+    setSimResult(null);
+    setSimSelectedCategory('All');
+  };
+
+  const executeSimulationRequest = async (overridePromo = null) => {
+    const promoRaw = overridePromo !== null ? String(overridePromo) : simPromo;
+    const reservationsError = validateSimReservations(simReservations);
+    const promoError = validateSimPromo(promoRaw);
+    if (reservationsError || promoError) {
+      setSimErrors({ reservations: reservationsError, promo: promoError });
+      if (reservationsError && simReservationsInputRef.current) {
+        simReservationsInputRef.current.focus();
+      } else if (promoError && simPromoInputRef.current) {
+        simPromoInputRef.current.focus();
+      }
+      return;
+    }
+
+    if (overridePromo !== null) {
+      setSimPromo(String(overridePromo));
+    }
+    setSimErrors({ reservations: '', promo: '' });
+    setSimRequestError('');
+
+    const dayCtx = selectedSimDayContext;
     try {
       setSimulating(true);
       const res = await axios.post("http://localhost:8000/api/demand/simulate", {
-        weather_condition: simWeather,
-        temperature_c: simTemp,
-        reservations_count: simReservations,
-        is_holiday: simHoliday,
-        active_promo_pct: simPromo,
-        day_of_week: simDay,
+        target_date: dayCtx?.date || simDate,
+        weather_condition: dayCtx?.weather_condition || 'Partly Cloudy & Pleasant',
+        temperature_c: dayCtx?.temperature_c ?? 27.0,
+        reservations_count: Number(simReservations),
+        is_holiday: Boolean(dayCtx?.is_holiday),
+        active_promo_pct: Number(promoRaw),
+        day_of_week: dayCtx?.day_of_week || 'Friday',
         meal_shift: simShift
       });
       setSimResult(res.data);
     } catch (err) {
       console.error("Simulation failed:", err);
+      setSimRequestError("Unable to run scenario simulation right now. Please check that the backend server is running and try again.");
     } finally {
       setSimulating(false);
     }
+  };
+
+  const handleRunSimulation = async (e) => {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+    await executeSimulationRequest();
   };
 
   if (loading || !data) {
@@ -285,12 +463,96 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
     );
   }
 
-  const categories = ['All', ...new Set(data.items.map(i => i.category))];
-  const filteredItems = data.items.filter(item => {
-    const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
-    const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) || item.category.toLowerCase().includes(searchQuery.toLowerCase());
+  const currentHorizonData = data.daily_item_forecasts?.[selectedHorizon] || {
+    formatted_label: selectedHorizon === 'tomorrow' ? 'Tomorrow' : selectedHorizon === 'day_after' ? 'Day After Tomorrow' : 'Today',
+    date: data.contextual_factors?.date || new Date().toISOString().slice(0, 10),
+    day_name: selectedHorizon === 'tomorrow' ? 'Tomorrow' : selectedHorizon === 'day_after' ? 'Day After' : 'Today',
+    weather: data.contextual_factors ? {
+      weather_condition: data.contextual_factors.weather_condition,
+      weather_impact: data.contextual_factors.weather_impact,
+      rainfall_mm: data.contextual_factors.rainfall_mm || 0,
+      temperature_c: data.contextual_factors.temperature_c || 25,
+      is_live_api: data.contextual_factors.weather_live
+    } : {},
+    calendar: {
+      local_events: data.contextual_factors?.local_events,
+      event_impact: data.contextual_factors?.event_impact,
+      is_live_calendar: data.contextual_factors?.calendar_live
+    },
+    reservations: {
+      reservations_booked: data.contextual_factors?.reservations_booked || 0,
+      total_pax: data.contextual_factors?.reservations_pax || 0,
+      status_text: data.contextual_factors?.reservations_text,
+      impact_text: data.contextual_factors?.reservations_impact,
+      is_live_db: data.contextual_factors?.reservations_live
+    },
+    promotions: {
+      active_promotions: data.contextual_factors?.active_promotions,
+      promo_impact: data.contextual_factors?.promo_impact,
+      has_active_promo: data.contextual_factors?.has_active_promo
+    },
+    kpi_summary: data.kpi_summary,
+    items: data.items
+  };
+
+  const activeItems = currentHorizonData.items || data.items || [];
+  const activeKpis = currentHorizonData.kpi_summary || data.kpi_summary || {};
+  const activeWeather = currentHorizonData.weather || data.contextual_factors || {};
+  const activeCalendar = currentHorizonData.calendar || data.contextual_factors || {};
+  const activeReservations = currentHorizonData.reservations || data.contextual_factors || {};
+  const activePromotions = currentHorizonData.promotions || {
+    active_promotions: data.contextual_factors?.active_promotions,
+    promo_impact: data.contextual_factors?.promo_impact,
+    has_active_promo: data.contextual_factors?.has_active_promo
+  };
+  const rawCategoryBreakdown = currentHorizonData.category_breakdown || data.category_breakdown || [];
+  const activeCategoryBreakdown = (() => {
+    const totals = new Map();
+    if (activeItems && activeItems.length > 0) {
+      activeItems
+        .filter(it => it.status !== 'Unavailable')
+        .forEach(it => {
+          const stdCat = mapToMainMenuCategory(it.category, it.name);
+          totals.set(stdCat, (totals.get(stdCat) || 0) + (Number(it.predicted_demand_today) || 0));
+        });
+    } else {
+      rawCategoryBreakdown.forEach(entry => {
+        const stdCat = mapToMainMenuCategory(entry.category);
+        totals.set(stdCat, (totals.get(stdCat) || 0) + (Number(entry.projected_orders) || 0));
+      });
+    }
+    const grandTotal = Array.from(totals.values()).reduce((sum, val) => sum + val, 0) || 1;
+    return MAIN_MENU_CATEGORIES
+      .filter(cat => (totals.get(cat) || 0) > 0)
+      .map(cat => {
+        const orders = totals.get(cat) || 0;
+        return {
+          category: cat,
+          projected_orders: orders,
+          share_pct: Number(((orders / grandTotal) * 100).toFixed(1))
+        };
+      })
+      .sort((a, b) => b.projected_orders - a.projected_orders);
+  })();
+
+  const categories = ['All', ...MAIN_MENU_CATEGORIES];
+  const filteredItems = activeItems.filter(item => {
+    const mappedCat = mapToMainMenuCategory(item.category, item.name);
+    const matchesCat = selectedCategory === 'All' || mappedCat === selectedCategory;
+    const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) || mappedCat.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCat && matchesSearch;
   });
+
+  const filteredSimulatedItems = (simResult?.simulated_items || []).filter(item => {
+    if (simSelectedCategory === 'All') return true;
+    return mapToMainMenuCategory(item.category, item.name) === simSelectedCategory;
+  });
+  const simDisplayedOrders = simSelectedCategory === 'All'
+    ? (simResult?.total_simulated_demand ?? 0)
+    : filteredSimulatedItems.reduce((acc, it) => acc + (it.simulated_demand || 0), 0);
+  const simDisplayedPrep = simSelectedCategory === 'All'
+    ? (simResult?.total_simulated_prep ?? 0)
+    : filteredSimulatedItems.reduce((acc, it) => acc + (it.simulated_prep || 0), 0);
 
   const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
 
@@ -338,6 +600,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
   ];
 
   const visibleTabs = allTabs.filter(t => t.roles.includes(userRole));
+  const activeTabToRender = userRole === 'staff' ? 'overview' : activeTab;
 
   const currentTabIdx = visibleTabs.findIndex(t => t.id === activeTab);
   const handlePrevTab = () => {
@@ -370,19 +633,10 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                 </>
               ) : (
                 <>
-                  <span className="px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-black bg-emerald-700 text-white shadow-sm flex items-center gap-1.5">
-                    <TrendingUp className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> Component 1: AI Demand Prediction
-                  </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                    Multi-Source Time-Series
-                  </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                    Executive / Manager View
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded text-[10px] font-black bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1 shadow-2xs">
+                  
+                  <span className="px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
                     <MapPin className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                     <span>{data?.active_branch?.name || "Hikkaduwa Beachfront (Main Branch)"}</span>
-                    <span className="text-[9px] font-mono opacity-80">({data?.active_branch?.latitude || 6.1395}°N, {data?.active_branch?.longitude || 80.1063}°E)</span>
                   </span>
                 </>
               )}
@@ -390,72 +644,16 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
             
             <h2 className="text-base sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
               {userRole === 'staff' 
-                ? "Kitchen Food Preparation & Batch Sizing Guidance"
-                : "Multi-Source Food Demand Forecasting & Kitchen Preparation Sizing"
+                ? "Kitchen Food Preparation & Batch Sizing"
+                : "Food Demand & Kitchen Prep Forecast"
               }
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
               {userRole === 'staff'
-                ? "Shift prep quantities and safety buffers for line cooks and prep stations. Mark items out of stock (86) or print daily kitchen prep sheets."
-                : "Multi-source time-series forecasting integrating 60–90 days POS records, live weather APIs, holiday calendars, reservations, and promotions to produce item-level prep targets and dynamic safety buffers while eliminating overproduction waste."
+                ? "Shift prep quantities and safety buffers for line cooks, or print daily kitchen prep sheets."
+                : "Item-level demand predictions and kitchen prep guidance calibrated with live weather and dining reservations."
               }
             </p>
-          </div>
-
-          {/* Right Header Panel: Role Selector & Adaptive KPIs */}
-          <div className="flex flex-col sm:items-end gap-2.5 w-full sm:w-auto">
-            
-            {/* Role Switcher Pill: Only accessible to Admin/Manager; Kitchen staff cannot view manager data */}
-            {currentRole === 'admin' && (
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start sm:self-end">
-                <span className="text-[10px] text-slate-500 font-bold px-1.5">Preview:</span>
-                <button
-                  type="button"
-                  onClick={() => setUserRole('admin')}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
-                    userRole === 'admin'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Manager View
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setUserRole('staff'); setActiveTab('overview'); }}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
-                    userRole === 'staff'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Chef View
-                </button>
-              </div>
-            )}
-
-            {/* Key Metric Highlight */}
-            <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-[#f4f8f5] dark:bg-slate-800/90 border border-[#d5e2d9] dark:border-slate-700 shadow-sm w-full min-w-0 sm:min-w-[220px]">
-              {userRole === 'staff' ? (
-                <>
-                  <span className="text-[9px] sm:text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">Today's Kitchen Target</span>
-                  <div className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-0.5">{data.kpi_summary.total_prep_recommended} Portions</div>
-                  <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-semibold mt-0.5 sm:mt-1 flex items-center gap-1">
-                    <ShieldCheck className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-600" />
-                    <span>+{data.kpi_summary.total_safety_buffer} safety buffer included</span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <span className="text-[9px] sm:text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">Forecast Reliability</span>
-                  <div className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-0.5">High Confidence</div>
-                  <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-semibold mt-0.5 sm:mt-1 flex items-center gap-1">
-                    <CheckCircle className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-emerald-600" />
-                    <span>Calibrated on 90-day POS sales & weather</span>
-                  </div>
-                </>
-              )}
-            </div>
           </div>
         </div>
       </div>
@@ -520,7 +718,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                 Daily Shift Prep Station • Kitchen Service Active
               </span>
               <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
-                Review batch sizes below. Click the toggle to 86 / mark out-of-stock items, or print the checklist for line cooks.
+                Review batch sizes below, or print the checklist for line cooks.
               </p>
             </div>
           </div>
@@ -536,105 +734,184 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
         </div>
       )}
 
-      {/* Multi-Source Live Contextual Drivers Bar (Always visible for quick situational awareness) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Multi-Source Live Contextual Drivers Bar (Hidden on Simulator tab where selected-date context is shown) */}
+      {activeTabToRender !== 'simulator' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
         
         {/* Weather Driver */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-          <div className="p-2.5 rounded-xl bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400 border border-sky-200 dark:border-sky-500/20 flex-shrink-0">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-start gap-3.5 min-h-[90px]">
+          <div className="p-2.5 rounded-xl bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400 border border-sky-200 dark:border-sky-500/20 flex-shrink-0 mt-0.5">
             <CloudRain className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Weather Intelligence</span>
-              {data.contextual_factors?.weather_live && (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
-                  Live Open-Meteo
-                </span>
-              )}
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Weather Intelligence</span>
+              <span className="text-[9px] font-black uppercase text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-950/60 px-1.5 py-0.5 rounded">
+                {currentHorizonData.day_name || (selectedHorizon === 'tomorrow' ? 'Tomorrow' : selectedHorizon === 'day_after' ? 'Day After' : 'Today')}
+              </span>
             </div>
-            <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{data.contextual_factors.weather_condition}</div>
-            <div className="text-[11px] text-sky-700 dark:text-sky-400 font-bold truncate">{data.contextual_factors.weather_impact}</div>
+            <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+              {activeWeather.weather_condition || data.contextual_factors?.weather_condition}
+            </div>
           </div>
         </div>
 
         {/* Reservations Driver */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-          <div className="p-2.5 rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20 flex-shrink-0">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-start gap-3.5 min-h-[90px]">
+          <div className="p-2.5 rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20 flex-shrink-0 mt-0.5">
             <Calendar className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Customer Bookings</span>
-            <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{data.contextual_factors.reservations_booked} Table Reservations</div>
-            <div className="text-[11px] text-amber-700 dark:text-amber-400 font-bold truncate">High dinner pre-orders</div>
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Customer Bookings</span>
+              <span className="text-[9px] font-black uppercase text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">
+                {currentHorizonData.day_name || (selectedHorizon === 'tomorrow' ? 'Tomorrow' : selectedHorizon === 'day_after' ? 'Day After' : 'Today')}
+              </span>
+            </div>
+            <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+              {activeReservations.status_text || activeReservations.reservations_text || `${activeReservations.reservations_booked ?? 0} Table Reservations`}
+            </div>
           </div>
         </div>
 
         {/* Local Events Driver */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-          <div className="p-2.5 rounded-xl bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400 border border-purple-200 dark:border-purple-500/20 flex-shrink-0">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-start gap-3.5 min-h-[90px]">
+          <div className="p-2.5 rounded-xl bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400 border border-purple-200 dark:border-purple-500/20 flex-shrink-0 mt-0.5">
             <Award className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Local Event Radar</span>
-              {data.contextual_factors?.calendar_live && (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
-                  Live Calendar
-                </span>
-              )}
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Local Event Radar</span>
+              <span className="text-[9px] font-black uppercase text-purple-800 dark:text-purple-300 bg-purple-100 dark:bg-purple-950/60 px-1.5 py-0.5 rounded">
+                {currentHorizonData.day_name || (selectedHorizon === 'tomorrow' ? 'Tomorrow' : selectedHorizon === 'day_after' ? 'Day After' : 'Today')}
+              </span>
             </div>
-            <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{data.contextual_factors.local_events}</div>
-            <div className="text-[11px] text-purple-700 dark:text-purple-400 font-bold truncate">{data.contextual_factors.event_impact || "+22% evening takeaway surge"}</div>
+            <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+              {activeCalendar.local_events || data.contextual_factors?.local_events}
+            </div>
           </div>
         </div>
 
         {/* Active Promotions Driver */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-center gap-3.5">
-          <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20 flex-shrink-0">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex items-start gap-3.5 min-h-[90px]">
+          <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20 flex-shrink-0 mt-0.5">
             <ShoppingBag className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Active Campaign</span>
-            <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{data.contextual_factors.active_promotions}</div>
-            <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold truncate">+12% dining conversion</div>
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Active Campaign</span>
+              <span className="text-[9px] font-black uppercase text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded">
+                {currentHorizonData.day_name || (selectedHorizon === 'tomorrow' ? 'Tomorrow' : selectedHorizon === 'day_after' ? 'Day After' : 'Today')}
+              </span>
+            </div>
+            <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+              {activePromotions.active_promotions || data.contextual_factors?.active_promotions}
+            </div>
           </div>
         </div>
 
-      </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* TAB 1: OVERVIEW & DAILY KITCHEN PREP GUIDANCE */}
       {/* ========================================================================= */}
-      {activeTab === 'overview' && (
+      {activeTabToRender === 'overview' && (
         <div className="space-y-6">
           
+          {/* 3-Day Planning Horizon Switcher Bar */}
+          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+              <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                Multi-Day Forecasting
+              </h4>
+            </div>
+
+            {/* 3 Horizon Buttons */}
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-[#d5e2d9] dark:border-slate-700 self-start md:self-auto">
+              <button
+                onClick={() => setSelectedHorizon('today')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  selectedHorizon === 'today'
+                    ? 'bg-emerald-700 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>Today</span>
+                {data.daily_item_forecasts?.today?.date && (
+                  <span className="text-[10px] opacity-80 font-mono font-normal">
+                    {data.daily_item_forecasts.today.date.slice(5)}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => setSelectedHorizon('tomorrow')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  selectedHorizon === 'tomorrow'
+                    ? 'bg-emerald-700 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>Tomorrow</span>
+                {data.daily_item_forecasts?.tomorrow?.date && (
+                  <span className="text-[10px] opacity-80 font-mono font-normal">
+                    {data.daily_item_forecasts.tomorrow.date.slice(5)}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => setSelectedHorizon('day_after')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  selectedHorizon === 'day_after'
+                    ? 'bg-emerald-700 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>Day After</span>
+                {data.daily_item_forecasts?.day_after?.date && (
+                  <span className="text-[10px] opacity-80 font-mono font-normal">
+                    {data.daily_item_forecasts.day_after.date.slice(5)}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Dynamic Horizon Context Badge */}
+          <div className="flex items-center">
+            <span className="px-3 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider bg-emerald-700 text-white shadow-xs">
+              {currentHorizonData.formatted_label || selectedHorizon.toUpperCase()}
+            </span>
+          </div>
+
           {/* Quick Sizing Metric KPIs */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
               <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Total Projected Demand</span>
-              <div className="text-xl font-black text-slate-900 dark:text-white mt-1">{data.kpi_summary.total_projected_orders} Orders</div>
+              <div className="text-xl font-black text-slate-900 dark:text-white mt-1">{activeKpis.total_projected_orders ?? data.kpi_summary.total_projected_orders} Orders</div>
               <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1 mt-0.5">
-                <ArrowUpRight className="h-3.5 w-3.5" /> +24% vs weekday avg
+                <ArrowUpRight className="h-3.5 w-3.5" /> For {currentHorizonData.day_name || 'Selected Day'}
               </span>
             </div>
 
             <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
               <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Recommended Prep Target</span>
-              <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{data.kpi_summary.total_prep_recommended} Portions</div>
+              <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{activeKpis.total_prep_recommended ?? data.kpi_summary.total_prep_recommended} Portions</div>
               <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-0.5">Includes meal shift split</span>
             </div>
 
             <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
               <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Dynamic Safety Buffer</span>
-              <div className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">+{data.kpi_summary.total_safety_buffer} Portions</div>
+              <div className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">+{activeKpis.total_safety_buffer ?? data.kpi_summary.total_safety_buffer} Portions</div>
               <span className="text-[11px] text-amber-700 dark:text-amber-400 font-bold mt-0.5">Prevents mid-shift stockouts</span>
             </div>
 
             <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
               <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Waste Prevented Today</span>
-              <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{data.kpi_summary.waste_prevented_est_kg} kg</div>
-              <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold mt-0.5">~ LKR 14,200 saved</span>
+              <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{activeKpis.waste_prevented_est_kg ?? data.kpi_summary.waste_prevented_est_kg} kg</div>
             </div>
           </div>
 
@@ -646,9 +923,6 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   <ChefHat className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
                   Item-Level Kitchen Preparation Sizing Table
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Exact shift prep volumes and safety buffers calculated to optimize batch preparation and eliminate food waste
-                </p>
               </div>
 
               {/* Action Buttons */}
@@ -665,12 +939,13 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
 
             {/* Category Filter & Search Bar */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto">
                 {categories.map(cat => (
                   <button
                     key={cat}
+                    type="button"
                     onClick={() => setSelectedCategory(cat)}
-                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
                       selectedCategory === cat
                         ? 'bg-emerald-700 text-white shadow-sm'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
@@ -693,107 +968,57 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
             {/* Table */}
             <div className="overflow-x-auto rounded-2xl border border-[#cbdad0] dark:border-slate-800">
               <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
-                <thead className="bg-[#f4f8f5] dark:bg-slate-950 text-slate-800 dark:text-slate-300 uppercase font-bold border-b border-[#cbdad0] dark:border-slate-800">
+                <thead className="bg-[#f4f8f5] dark:bg-slate-950 text-slate-800 dark:text-slate-300 uppercase font-bold border-b border-[#cbdad0] dark:border-slate-800 text-[11px] tracking-wider">
                   <tr>
-                    <th className="py-3.5 px-4">Menu Dish</th>
-                    <th className="py-3.5 px-3">Category</th>
-                    <th className="py-3.5 px-3">Predicted Demand</th>
-                    <th className="py-3.5 px-4">Prep Guidance</th>
-                    <th className="py-3.5 px-3">Safety Buffer</th>
-                    <th className="py-3.5 px-4">Demand Influencers (XAI)</th>
-                    <th className="py-3.5 px-3 text-center">POS Status</th>
-                    <th className="py-3.5 px-3 text-right">Actions</th>
+                    <th className="py-4 px-6">Menu Dish</th>
+                    <th className="py-4 px-4">Category</th>
+                    <th className="py-4 px-4">Predicted Demand</th>
+                    <th className="py-4 px-5">Prep Guidance</th>
+                    <th className="py-4 px-4">Safety Buffer</th>
+                    <th className="py-4 px-6 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#e4ece7] dark:divide-slate-800/60 bg-white dark:bg-slate-900">
                   {filteredItems.map((item) => (
-                    <tr key={item.id} className={`hover:bg-[#f8faf9] dark:hover:bg-slate-800/40 transition-colors ${item.status === 'Unavailable' ? 'opacity-50' : ''}`}>
+                    <tr key={item.id} className="hover:bg-[#f8faf9] dark:hover:bg-slate-800/40 transition-colors">
                       
-                      <td className="py-3.5 px-4">
+                      <td className="py-4 px-6">
                         <div className="font-bold text-slate-900 dark:text-white text-sm">{item.name}</div>
-                        <div className="flex items-center gap-2 mt-0.5">
+                        <div className="mt-0.5">
                           <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono font-semibold">LKR {item.price.toFixed(2)}</span>
-                          <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-200 dark:border-emerald-800">
-                            {item.confidence}% Conf.
-                          </span>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3 font-semibold text-slate-700 dark:text-slate-300">
-                        {item.category}
+                      <td className="py-4 px-4 font-semibold text-slate-700 dark:text-slate-300">
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold border border-slate-200/80 dark:border-slate-700 inline-block">
+                          {mapToMainMenuCategory(item.category, item.name)}
+                        </span>
                       </td>
 
-                      <td className="py-3.5 px-3">
+                      <td className="py-4 px-4">
                         <div className="text-base font-black text-slate-900 dark:text-white">{item.predicted_demand_today} <span className="text-xs font-normal text-slate-500">portions</span></div>
-                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold block">
-                          {item.trend} vs 90d avg ({item.historical_avg})
+                      </td>
+
+                      <td className="py-4 px-5">
+                        <span className="px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 font-extrabold border border-emerald-300 dark:border-emerald-700 shadow-xs inline-block">
+                          Prepare {item.prep_recommendation} portions
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-4">
-                        {item.status === 'Available' ? (
-                          <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 font-extrabold border border-emerald-300 dark:border-emerald-700 shadow-sm inline-block">
-                            Prepare {item.prep_recommendation} portions
-                          </span>
-                        ) : (
-                          <span className="px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 font-extrabold border border-rose-300 dark:border-rose-700 shadow-sm inline-block">
-                            Prep Halted (0 portions)
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-3 font-mono font-bold">
-                        {item.status === 'Available' ? (
-                          <span className="text-amber-700 dark:text-amber-400">+{item.buffer_quantity} ready</span>
-                        ) : (
-                          <span className="text-slate-400 dark:text-slate-500 font-normal">0 buffer</span>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-4 max-w-xs">
-                        <div className="space-y-1">
-                          {item.key_drivers.map((d, idx) => (
-                            <div key={idx} className="text-[11px] text-slate-600 dark:text-slate-300 truncate font-medium flex items-center gap-1.5" title={d}>
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 flex-shrink-0"></span>
-                              <span className="truncate">{d}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-3 text-center">
-                        <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black border ${
-                          item.status === 'Available'
-                            ? 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-700'
-                            : 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-700'
-                        }`}>
-                          {item.status === 'Available' ? 'In Stock' : 'Out of Stock (86)'}
+                      <td className="py-4 px-4 font-mono font-bold">
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 inline-block">
+                          +{item.buffer_quantity} ready
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <td className="py-4 px-6 text-right">
+                        <div className="flex items-center justify-end">
                           <button
                             onClick={() => setSelectedItemIngredients(item)}
-                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors"
                             title="View Ingredient Calculation"
                           >
-                            <Scale className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
-                          </button>
-                          <button
-                            onClick={() => handleToggleStatus(item.id)}
-                            className={`p-1.5 rounded-lg border transition-colors ${
-                              item.status === 'Available'
-                                ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                : 'bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/80 dark:hover:bg-rose-900 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700'
-                            }`}
-                            title={item.status === 'Available' ? "Mark as Out of Stock / 86 (Suppress Kitchen Prep)" : "Restore to In Stock (Resume Kitchen Prep)"}
-                          >
-                            {item.status === 'Available' ? (
-                              <ToggleRight className="h-4 w-4 text-emerald-600" />
-                            ) : (
-                              <ToggleLeft className="h-4 w-4 text-rose-600" />
-                            )}
+                            <Scale className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                           </button>
                         </div>
                       </td>
@@ -812,7 +1037,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
       {/* ========================================================================= */}
       {/* TAB 2: 7-DAY & SHIFT DEMAND ANALYTICS */}
       {/* ========================================================================= */}
-      {activeTab === 'analytics' && (
+      {activeTabToRender === 'analytics' && (
         <div className="space-y-6">
           
           {/* Multi-Day Projection Chart */}
@@ -824,15 +1049,15 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   7-Day Multi-Day Restaurant Food Demand Forecast
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Comparing actual POS historical orders vs XGBoost Regressor predicted volumes
+                  Comparing actual POS historical orders vs {data?.model_performance?.algorithm || "ML Regressor"} predicted volumes
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1 rounded-xl border border-emerald-200 dark:border-emerald-700">
-                  Today (Friday): 480 Projected
+                  {data.multi_day_forecast?.find(d => d.day?.includes('Today'))?.day || 'Today'}: {data.multi_day_forecast?.find(d => d.day?.includes('Today'))?.predicted_orders || 480} Projected
                 </span>
                 <span className="text-xs font-bold text-purple-800 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 px-3 py-1 rounded-xl border border-purple-200 dark:border-purple-700">
-                  Weekend Peak: 560 Projected
+                  Weekend Peak: {Math.max(...(data.multi_day_forecast?.map(d => d.predicted_orders) || [560]))} Projected
                 </span>
               </div>
             </div>
@@ -916,7 +1141,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   <ResponsiveContainer width="100%" height="100%">
                     <RechartsPie>
                       <Pie
-                        data={data.category_breakdown}
+                        data={activeCategoryBreakdown}
                         dataKey="projected_orders"
                         nameKey="category"
                         cx="50%"
@@ -925,7 +1150,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                         innerRadius={45}
                         paddingAngle={4}
                       >
-                        {data.category_breakdown.map((entry, index) => (
+                        {activeCategoryBreakdown.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>
@@ -935,7 +1160,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                 </div>
 
                 <div className="space-y-2">
-                  {data.category_breakdown.map((cat, idx) => (
+                  {activeCategoryBreakdown.map((cat, idx) => (
                     <div key={cat.category} className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                       <div className="flex items-center gap-2">
                         <span className="h-3 w-3 rounded-full" style={{ backgroundColor: COLORS[idx % COLORS.length] }}></span>
@@ -959,193 +1184,106 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
       {/* ========================================================================= */}
       {/* TAB 3: EXPLAINABLE AI (XAI) & FACTOR ATTRIBUTION */}
       {/* ========================================================================= */}
-      {activeTab === 'xai' && (
+      {activeTabToRender === 'xai' && (
         <div className="space-y-6">
-          
-          {/* EXPLAINABLE AI ATTRIBUTION PANEL */}
-          <div className="glass-panel p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#e2ece5] dark:border-slate-800 pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-300 dark:border-purple-700">
-                    Explainable AI (XAI)
-                  </span>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Cpu className="h-5 w-5 text-purple-600 dark:text-purple-400" />
-                    Demand Drivers & Factor Attribution
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1">
-                  Transparent breakdown explaining the operational, calendar, weather, and sales factors that drive restaurant customer demand
-                </p>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 rounded-xl border border-emerald-300 dark:border-emerald-700">
-                  Explainable AI Active
-                </span>
-              </div>
-            </div>
-
-            {/* 4 Feature Category Attribution Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300">Historical Sales Baseline</span>
-                  <span className="text-sm font-black text-emerald-800 dark:text-emerald-400">53.8%</span>
-                </div>
-                <div className="w-full bg-emerald-200 dark:bg-emerald-900/60 rounded-full h-2 overflow-hidden">
-                  <div className="bg-emerald-600 h-2 rounded-full" style={{ width: '53.8%' }}></div>
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
-                  7-Day (26.8%) & 14-Day (20.4%) moving trends + yesterday's demand (2.3%).
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-sky-900 dark:text-sky-300">Operational & Calendar</span>
-                  <span className="text-sm font-black text-sky-800 dark:text-sky-400">22.8%</span>
-                </div>
-                <div className="w-full bg-sky-200 dark:bg-sky-900/60 rounded-full h-2 overflow-hidden">
-                  <div className="bg-sky-600 h-2 rounded-full" style={{ width: '22.8%' }}></div>
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
-                  Operating vs closed days (13.9%), month seasonality (3.2%), and weekend peaks (1.5%).
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-purple-50/70 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-purple-900 dark:text-purple-300">Category & Pricing</span>
-                  <span className="text-sm font-black text-purple-800 dark:text-purple-400">11.2%</span>
-                </div>
-                <div className="w-full bg-purple-200 dark:bg-purple-900/60 rounded-full h-2 overflow-hidden">
-                  <div className="bg-purple-600 h-2 rounded-full" style={{ width: '11.2%' }}></div>
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
-                  Cross-category demand surges (3.2%) and menu pricing elasticity (0.9%).
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-amber-900 dark:text-amber-300">Weather & Environment</span>
-                  <span className="text-sm font-black text-amber-800 dark:text-amber-400">4.5%</span>
-                </div>
-                <div className="w-full bg-amber-200 dark:bg-amber-900/60 rounded-full h-2 overflow-hidden">
-                  <div className="bg-amber-600 h-2 rounded-full" style={{ width: '4.5%' }}></div>
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
-                  Rainfall volume (1.7%), temperature shifts (1.1%), and rain threshold flags (0.9%).
-                </p>
-              </div>
-            </div>
-
-            {/* Key Factor Attribution Breakdown Bars */}
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-[#cbdad0] dark:border-slate-700 space-y-3">
-              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
-                Key Demand Factor Weights
-              </h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 text-xs">
-                {[
-                  { name: "7-Day Moving Sales Baseline", pct: 26.8, bar: "bg-emerald-600", desc: "Captures weekly demand inertia" },
-                  { name: "14-Day Extended Trend", pct: 20.4, bar: "bg-emerald-500", desc: "Captures multi-week trend stability" },
-                  { name: "Operating & Holiday Schedule", pct: 13.9, bar: "bg-sky-600", desc: "Suppresses demand during closures" },
-                  { name: "Peak Volume Capacity Window", pct: 4.7, bar: "bg-emerald-400", desc: "Estimates shift rush capacity" },
-                  { name: "Monthly Seasonality Factor", pct: 3.2, bar: "bg-purple-600", desc: "Accounts for annual tourist seasonality" },
-                  { name: "Prior-Day Consumption", pct: 2.3, bar: "bg-teal-500", desc: "Immediate prior-day consumption" },
-                  { name: "Day of Week Pattern (Mon-Sun)", pct: 2.0, bar: "bg-sky-500", desc: "Midweek vs weekend dining volume" },
-                  { name: "Rainfall & Weather Impact", pct: 1.7, bar: "bg-amber-500", desc: "Shifts orders to warm comfort meals" }
-                ].map((feat) => (
-                  <div key={feat.name} className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">{feat.name}</span>
-                      <span className="font-black text-slate-900 dark:text-white font-mono">{feat.pct}%</span>
-                    </div>
-                    <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-1.5 overflow-hidden">
-                      <div className={`${feat.bar} h-1.5 rounded-full`} style={{ width: `${feat.pct * 3}%` }}></div>
-                    </div>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400">{feat.desc}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            
-          </div>
-
-          {/* ITEM-LEVEL SHAP FACTOR DECOMPOSITION */}
+          {/* ITEM-LEVEL DEMAND FACTOR BREAKDOWN */}
           <div className="glass-panel p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm space-y-4">
             <div className="border-b border-[#e2ece5] dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Layers className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                Explainable AI: Dish-Level Factor Breakdown
+                Dish-by-Dish Demand Breakdown
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Explaining WHY demand is forecasted to rise or fall for each specific dish using localized factor attribution
+                Detailed breakdown explaining why each dish recommendation rises or falls based on weather, calendar, bookings, and waste reduction
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
-              {data.items.map((item) => (
-                <div key={item.id} className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-[#cbdad0] dark:border-slate-700 space-y-3 shadow-sm">
-                  
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white">{item.name}</h4>
-                      <span className="text-xs text-slate-500 font-medium">{item.category}</span>
-                    </div>
-                    <span className="text-xs font-black text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-700">
-                      Total: {item.predicted_demand_today}
-                    </span>
-                  </div>
+              {activeItems.map((item) => {
+                const weatherEff = item.shap_breakdown?.weather_effect ?? 0;
+                const calEff = item.shap_breakdown?.holiday_event_effect ?? 0;
+                const resEff = item.shap_breakdown?.reservation_effect ?? 0;
+                const promoEff = item.shap_breakdown?.promo_effect ?? 0;
+                const wasteEff = item.shap_breakdown?.waste_feedback_dampener ?? 0;
 
-                  {/* Factor Breakdown Bars */}
-                  <div className="space-y-2 text-xs pt-1">
+                const hasAdjustments = weatherEff !== 0 || calEff !== 0 || resEff !== 0 || promoEff !== 0 || wasteEff !== 0;
+
+                return (
+                  <div key={item.id} className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-[#cbdad0] dark:border-slate-700 space-y-3 shadow-sm flex flex-col justify-between">
                     
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-600 dark:text-slate-400">90-Day Baseline Sales:</span>
-                      <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{item.shap_breakdown.base_value} portions</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-sky-700 dark:text-sky-400">
-                      <span className="flex items-center gap-1"><CloudRain className="h-3.5 w-3.5" /> Weather Impact:</span>
-                      <span className="font-mono font-bold">+{item.shap_breakdown.weather_effect} portions</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-purple-700 dark:text-purple-400">
-                      <span className="flex items-center gap-1"><Award className="h-3.5 w-3.5" /> Holiday / Event Lift:</span>
-                      <span className="font-mono font-bold">+{item.shap_breakdown.holiday_event_effect} portions</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-amber-700 dark:text-amber-400">
-                      <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" /> Table Reservations:</span>
-                      <span className="font-mono font-bold">+{item.shap_breakdown.reservation_effect} portions</span>
-                    </div>
-
-                    {item.shap_breakdown.promo_effect > 0 && (
-                      <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
-                        <span className="flex items-center gap-1"><ShoppingBag className="h-3.5 w-3.5" /> Active Promotion:</span>
-                        <span className="font-mono font-bold">+{item.shap_breakdown.promo_effect} portions</span>
+                    <div>
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-white">{item.name}</h4>
+                          <span className="text-xs text-slate-500 font-medium">{mapToMainMenuCategory(item.category, item.name)}</span>
+                        </div>
+                        <span className="text-xs font-black text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-700">
+                          Target: {item.predicted_demand_today} portions
+                        </span>
                       </div>
-                    )}
 
-                    <div className="flex items-center justify-between text-rose-700 dark:text-rose-400 border-t border-slate-200 dark:border-slate-700 pt-1.5">
-                      <span className="flex items-center gap-1"><Scale className="h-3.5 w-3.5" /> Closed-Loop Waste Dampener:</span>
-                      <span className="font-mono font-bold">{item.shap_breakdown.waste_feedback_dampener} portions</span>
+                      {/* Factor Breakdown */}
+                      <div className="space-y-2 text-xs pt-2">
+                        
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-600 dark:text-slate-400">Average Daily Sales:</span>
+                          <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                            {item.shap_breakdown?.base_value ?? item.historical_avg ?? item.predicted_demand_today} portions
+                          </span>
+                        </div>
+
+                        {weatherEff !== 0 && (
+                          <div className={`flex items-center justify-between ${weatherEff > 0 ? 'text-sky-700 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                            <span className="flex items-center gap-1.5"><CloudRain className="h-3.5 w-3.5 flex-shrink-0" /> Weather Impact:</span>
+                            <span className="font-mono font-bold">{weatherEff > 0 ? `+${weatherEff}` : weatherEff} portions</span>
+                          </div>
+                        )}
+
+                        {calEff !== 0 && (
+                          <div className={`flex items-center justify-between ${calEff > 0 ? 'text-purple-700 dark:text-purple-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                            <span className="flex items-center gap-1.5"><Award className="h-3.5 w-3.5 flex-shrink-0" /> Day & Event Impact:</span>
+                            <span className="font-mono font-bold">{calEff > 0 ? `+${calEff}` : calEff} portions</span>
+                          </div>
+                        )}
+
+                        {resEff !== 0 && (
+                          <div className={`flex items-center justify-between ${resEff > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                            <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 flex-shrink-0" /> Table Reservations:</span>
+                            <span className="font-mono font-bold">{resEff > 0 ? `+${resEff}` : resEff} portions</span>
+                          </div>
+                        )}
+
+                        {promoEff > 0 && (
+                          <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
+                            <span className="flex items-center gap-1.5"><ShoppingBag className="h-3.5 w-3.5 flex-shrink-0" /> Active Promotion:</span>
+                            <span className="font-mono font-bold">+{promoEff} portions</span>
+                          </div>
+                        )}
+
+                        {wasteEff !== 0 && (
+                          <div className="flex items-center justify-between text-rose-600 dark:text-rose-400 border-t border-slate-200 dark:border-slate-700 pt-1.5">
+                            <span className="flex items-center gap-1.5" title="Portion reduction based on past waste to prevent spoilage">
+                              <Scale className="h-3.5 w-3.5 flex-shrink-0" /> Waste Reduction:
+                            </span>
+                            <span className="font-mono font-bold">{wasteEff > 0 ? `+${wasteEff}` : wasteEff} portions</span>
+                          </div>
+                        )}
+
+                        {!hasAdjustments && (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 italic pt-1">
+                            Standard baseline prep (no external adjustments today)
+                          </div>
+                        )}
+
+                      </div>
                     </div>
 
-                  </div>
+                 
 
-                  {/* Summary Narrative */}
-                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-                    <span className="font-bold text-slate-800 dark:text-slate-200 block mb-0.5">Primary Model Rationale:</span>
-                    {item.key_drivers.join(" • ")}
                   </div>
-
-                </div>
-              ))}
+                );
+              })}
             </div>
 
           </div>
@@ -1156,153 +1294,263 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
       {/* ========================================================================= */}
       {/* TAB 4: "WHAT-IF" SCENARIO SIMULATION SANDBOX */}
       {/* ========================================================================= */}
-      {activeTab === 'simulator' && (
+      {activeTabToRender === 'simulator' && (
         <div className="space-y-6">
           
-          <div className="glass-panel p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#e2ece5] dark:border-slate-800 pb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Sliders className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                  Interactive "What-If" Demand Scenario Simulator
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Simulate custom weather, reservation surges, marketing flash discounts, and holidays to evaluate real-time demand impacts
-                </p>
-              </div>
-
-              <button
-                onClick={handleRunSimulation}
-                disabled={simulating}
-                className="px-5 py-2 rounded-xl text-xs font-black bg-emerald-700 hover:bg-emerald-800 text-white shadow-md shadow-emerald-700/20 flex items-center gap-2 transition-all disabled:opacity-50"
-              >
-                {simulating ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                <span>Execute Scenario Simulation</span>
-              </button>
-            </div>
-
-            {/* Simulation Controls Form */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 bg-[#f8faf9] dark:bg-slate-800/60 p-5 rounded-2xl border border-[#d5e2d9] dark:border-slate-700">
-              
-              {/* Weather Condition */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Weather Forecast</label>
-                <select
-                  value={simWeather}
-                  onChange={e => setSimWeather(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-[#d5e2d9] dark:border-slate-700 text-slate-900 dark:text-white font-medium"
-                >
-                  <option value="Sunny & Hot (32°C)">Sunny & Hot (32°C)</option>
-                  <option value="Thunderstorm Monsoon">Heavy Monsoon Rain (24°C)</option>
-                  <option value="Overcast & Pleasant (27°C)">Overcast & Pleasant (27°C)</option>
-                  <option value="Evening Light Drizzle (25°C)">Evening Light Drizzle (25°C)</option>
-                </select>
-              </div>
-
-              {/* Table Reservations Count Slider */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Table Reservations (Pax)</label>
-                  <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400">{simReservations} Pax</span>
+          <form
+            onSubmit={handleRunSimulation}
+            aria-labelledby="scenario-simulator-heading"
+            noValidate
+            className="glass-panel p-6 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm space-y-5"
+          >
+            {/* Header Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#e2ece5] dark:border-slate-800 pb-4">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 flex items-center justify-center flex-shrink-0">
+                  <Sliders className="h-5 w-5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
                 </div>
-                <input
-                  type="range"
-                  min="10"
-                  max="120"
-                  value={simReservations}
-                  onChange={e => setSimReservations(parseInt(e.target.value))}
-                  className="w-full accent-emerald-600 cursor-pointer"
-                />
-              </div>
-
-              {/* Active Promotion Discount % Slider */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Marketing Promotion Discount</label>
-                  <span className="text-xs font-mono font-bold text-purple-700 dark:text-purple-400">{simPromo}% Off</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="30"
-                  step="5"
-                  value={simPromo}
-                  onChange={e => setSimPromo(parseInt(e.target.value))}
-                  className="w-full accent-purple-600 cursor-pointer"
-                />
-              </div>
-
-              {/* Day of the Week */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Day of the Week</label>
-                <select
-                  value={simDay}
-                  onChange={e => setSimDay(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-[#d5e2d9] dark:border-slate-700 text-slate-900 dark:text-white font-medium"
-                >
-                  <option value="Monday">Monday (Weekday Baseline)</option>
-                  <option value="Wednesday">Wednesday (Midweek)</option>
-                  <option value="Friday">Friday (Weekend Rush Starts)</option>
-                  <option value="Saturday">Saturday (Peak Dine-In)</option>
-                  <option value="Sunday">Sunday (Family Lunch Surge)</option>
-                </select>
-              </div>
-
-              {/* Meal Shift */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Meal Shift</label>
-                <select
-                  value={simShift}
-                  onChange={e => setSimShift(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-[#d5e2d9] dark:border-slate-700 text-slate-900 dark:text-white font-medium"
-                >
-                  <option value="Lunch">Lunch Service (11:30 - 15:00)</option>
-                  <option value="Dinner">Dinner Service (18:30 - 22:30)</option>
-                  <option value="Full Day">Full Day Aggregated</option>
-                </select>
-              </div>
-
-              {/* Public Holiday Flag */}
-              <div className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-slate-900 border border-[#d5e2d9] dark:border-slate-700 mt-2">
                 <div>
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Public Holiday / Festival</span>
-                  <span className="text-[10px] text-slate-500">Poya / Long weekend traffic</span>
+                  <h3 id="scenario-simulator-heading" className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                    Interactive "What-If" Demand Scenario Simulator
+                  </h3>
+  
+                  
                 </div>
-                <input
-                  type="checkbox"
-                  checked={simHoliday}
-                  onChange={e => setSimHoliday(e.target.checked)}
-                  className="h-4 w-4 accent-emerald-600 rounded cursor-pointer"
-                />
               </div>
 
+              <div className="flex items-center gap-2.5 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetSimulation}
+                  className="px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
+                >
+                  Reset
+                </button>
+                <button
+                  type="submit"
+                  disabled={simulating}
+                  className="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 text-white shadow-md shadow-emerald-700/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                >
+                  {simulating ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  <span>Execute Scenario Simulation</span>
+                </button>
+              </div>
             </div>
+
+            {/* Clean 4-Control Input Row */}
+            <div className="space-y-3 bg-[#f7faf8] dark:bg-slate-800/40 p-4 sm:p-5 rounded-2xl border border-[#dce8e0] dark:border-slate-700/80">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                
+                {/* 1. Target Date (Next 7 Days Dropdown) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-date" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Calendar className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <span>Target Date (Next 7 Days)</span>
+                  </label>
+                  <select
+                    id="sim-date"
+                    name="target_date"
+                    value={simDate}
+                    onChange={e => handleSimDateChange(e.target.value)}
+                    disabled={simContextLoading}
+                    className="w-full h-11 px-3 rounded-xl text-xs bg-[#f9fbfa] dark:bg-slate-950 border border-[#c8d8cd] dark:border-slate-700 text-slate-900 dark:text-white font-semibold hover:border-emerald-500/70 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600"
+                  >
+                    {simContextDays.map(day => (
+                      <option key={day.date} value={day.date}>{day.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2. Meal Shift (Breakfast / Lunch / Dinner / Full Day) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-shift" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Clock className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                    <span>Meal Shift</span>
+                  </label>
+                  <select
+                    id="sim-shift"
+                    name="meal_shift"
+                    value={simShift}
+                    onChange={e => setSimShift(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl text-xs bg-[#f9fbfa] dark:bg-slate-950 border border-[#c8d8cd] dark:border-slate-700 text-slate-900 dark:text-white font-semibold hover:border-emerald-500/70 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600"
+                  >
+                    {MEAL_SHIFT_OPTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 3. Table Reservations (Pax) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-reservations" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Users className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <span>Table Reservations (Pax)</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={simReservationsInputRef}
+                      id="sim-reservations"
+                      name="reservations_count"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={500}
+                      step={1}
+                      required
+                      enterKeyHint="next"
+                      value={simReservations}
+                      onChange={e => handleSimReservationsInputChange(e.target.value)}
+                      onBlur={e => setSimErrors(prev => ({ ...prev, reservations: validateSimReservations(e.target.value) }))}
+                      aria-invalid={simErrors.reservations ? 'true' : undefined}
+                      aria-describedby={simErrors.reservations ? 'sim-reservations-feedback' : undefined}
+                      placeholder="0–500"
+                      className={`no-spinner w-full h-11 pl-3.5 pr-16 rounded-xl text-sm font-mono font-bold bg-[#f9fbfa] dark:bg-slate-950 border text-slate-900 dark:text-white transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                        simErrors.reservations
+                          ? 'border-rose-500 focus-visible:outline-rose-500'
+                          : 'border-[#c8d8cd] dark:border-slate-700 hover:border-emerald-500/70 focus-visible:outline-emerald-600'
+                      }`}
+                    />
+                    <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30">
+                      Pax
+                    </span>
+                  </div>
+                  {simErrors.reservations && (
+                    <p id="sim-reservations-feedback" className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                      <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      <span>{simErrors.reservations}</span>
+                    </p>
+                  )}
+                </div>
+
+                {/* 4. Marketing Promotion Discount (%) */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#dfe9e2] dark:border-slate-700/80 flex flex-col gap-2">
+                  <label htmlFor="sim-promo" className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Zap className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" aria-hidden="true" />
+                    <span>Promotion Discount (%)</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={simPromoInputRef}
+                      id="sim-promo"
+                      name="active_promo_pct"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={100}
+                      step="any"
+                      required
+                      enterKeyHint="done"
+                      value={simPromo}
+                      onChange={e => handleSimPromoInputChange(e.target.value)}
+                      onBlur={e => setSimErrors(prev => ({ ...prev, promo: validateSimPromo(e.target.value) }))}
+                      aria-invalid={simErrors.promo ? 'true' : undefined}
+                      aria-describedby={simErrors.promo ? 'sim-promo-feedback' : undefined}
+                      placeholder="0–100"
+                      className={`no-spinner w-full h-11 pl-3.5 pr-16 rounded-xl text-sm font-mono font-bold bg-[#f9fbfa] dark:bg-slate-950 border text-slate-900 dark:text-white transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                        simErrors.promo
+                          ? 'border-rose-500 focus-visible:outline-rose-500'
+                          : 'border-[#c8d8cd] dark:border-slate-700 hover:border-purple-500/70 focus-visible:outline-purple-600'
+                      }`}
+                    />
+                    <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-purple-50 dark:bg-purple-500/15 text-[11px] font-bold text-purple-700 dark:text-purple-300 border border-purple-200/70 dark:border-purple-500/30">
+                      % Off
+                    </span>
+                  </div>
+                  {simErrors.promo && (
+                    <p id="sim-promo-feedback" className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                      <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      <span>{simErrors.promo}</span>
+                    </p>
+                  )}
+                </div>
+
+              </div>
+
+              {/* Slim Selected-Date Live Context Chips */}
+              {selectedSimDayContext && (
+                <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-[#dce8e0] dark:border-slate-700/80 text-xs">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-200/70 dark:border-sky-500/30 font-semibold text-[11px]">
+                      <CloudRain className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      {selectedSimDayContext.weather_condition} ({selectedSimDayContext.temperature_c}°C{selectedSimDayContext.rainfall_mm > 0 ? `, ${selectedSimDayContext.rainfall_mm}mm` : ''})
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 font-semibold text-[11px]">
+                      <Calendar className="h-3.5 w-3.5 flex-shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      {selectedSimDayContext.day_of_week}
+                    </span>
+
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold text-[11px] ${
+                      selectedSimDayContext.is_holiday || selectedSimDayContext.special_event
+                        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700'
+                    }`}>
+                      <Sparkles className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      {selectedSimDayContext.holiday_name || selectedSimDayContext.special_event || 'Regular Trading Day'}
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50/80 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30 font-semibold text-[11px]">
+                      <Users className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                      {selectedSimDayContext.confirmed_reservations_pax} Pax Booked ({selectedSimDayContext.confirmed_reservations_count})
+                    </span>
+
+                    {selectedSimDayContext.recommended_discount_pct > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleSimPromoInputChange(String(selectedSimDayContext.recommended_discount_pct))}
+                        title="Click to apply recommended discount"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/20 dark:hover:bg-purple-500/30 text-purple-800 dark:text-purple-200 border border-purple-300/80 dark:border-purple-500/40 font-bold text-[11px] transition-colors cursor-pointer sm:ml-auto"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 flex-shrink-0 text-purple-600 dark:text-purple-300" aria-hidden="true" />
+                        <span>Recommended Discount: {selectedSimDayContext.recommended_discount_pct}% Off</span>
+                      </button>
+                    )}
+                </div>
+              )}
+            </div>
+
+            {simRequestError && (
+              <div role="status" aria-live="polite" className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                <span>{simRequestError}</span>
+              </div>
+            )}
 
             {/* Simulation Results Display */}
             {simResult && (
-              <div className="space-y-4 pt-2 border-t border-[#e2ece5] dark:border-slate-800 animate-fadeIn">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 gap-3">
-                  <div>
-                    <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300 uppercase tracking-wider">Simulated Demand Outcome</span>
-                    <div className="text-xl font-black text-emerald-950 dark:text-white mt-0.5">
-                      {simResult.total_simulated_demand} Orders Forecasted • Recommended Prep: {simResult.total_simulated_prep} Portions
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-emerald-300 dark:border-emerald-700 shadow-sm">
-                      Composite Shift Multiplier: {simResult.composite_multiplier}x
+              <div role="status" aria-live="polite" className="space-y-4 pt-3 border-t border-[#e2ece5] dark:border-slate-800 animate-fadeIn">
+                {/* Clean Summary Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
+                      Total Projected Demand{simSelectedCategory !== 'All' ? ` • ${simSelectedCategory}` : ''}
                     </span>
+                    <div className="text-xl font-black text-slate-900 dark:text-white mt-1">{simDisplayedOrders} Orders</div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#cbdad0] dark:border-slate-800 shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
+                      Recommended Prep Target{simSelectedCategory !== 'All' ? ` • ${simSelectedCategory}` : ''}
+                    </span>
+                    <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{simDisplayedPrep} Portions</div>
                   </div>
                 </div>
 
-                {/* Scenario Rationale Bullet Points */}
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1.5">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">AI Contextual Driver Adjustments:</span>
-                  <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-1 list-disc list-inside">
-                    {simResult.impact_reasons.map((r, i) => (
-                      <li key={i}>{r}</li>
-                    ))}
-                  </ul>
+                {/* Category Filter Pills (Standard 6 Restaurant Categories) */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                  {categories.map(cat => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSimSelectedCategory(cat)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                        simSelectedCategory === cat
+                          ? 'bg-emerald-700 text-white shadow-sm'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
                 </div>
 
                 {/* Simulated Item Sizing Table */}
@@ -1311,28 +1559,34 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                     <thead className="bg-[#f4f8f5] dark:bg-slate-950 text-slate-800 dark:text-slate-300 uppercase font-bold border-b border-[#cbdad0] dark:border-slate-800">
                       <tr>
                         <th className="py-3 px-4">Menu Dish</th>
-                        <th className="py-3 px-3">Original Forecast</th>
-                        <th className="py-3 px-3">Simulated Demand</th>
-                        <th className="py-3 px-3">Variance vs 90d Baseline</th>
-                        <th className="py-3 px-4">Adjusted Kitchen Prep Recommendation</th>
-                        <th className="py-3 px-3 text-right">Adjusted Buffer</th>
+                        <th className="py-3 px-3">Normal Orders</th>
+                        <th className="py-3 px-3">Expected Orders</th>
+                        <th className="py-3 px-3">Extra Buffer</th>
+                        <th className="py-3 px-4 text-right">Total to Prepare</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e4ece7] dark:divide-slate-800 bg-white dark:bg-slate-900">
-                      {simResult.simulated_items.map(item => (
-                        <tr key={item.id} className="hover:bg-[#f8faf9] dark:hover:bg-slate-800/40">
-                          <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{item.name}</td>
-                          <td className="py-3 px-3 text-slate-500 font-mono">{item.original_demand} portions</td>
-                          <td className="py-3 px-3 font-extrabold text-emerald-700 dark:text-emerald-400 font-mono">{item.simulated_demand} portions</td>
-                          <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-200">{item.variance}</td>
-                          <td className="py-3 px-4">
-                            <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-700">
-                              Prepare {item.simulated_prep} portions
-                            </span>
+                      {filteredSimulatedItems.length > 0 ? (
+                        filteredSimulatedItems.map(item => (
+                          <tr key={item.id} className="hover:bg-[#f8faf9] dark:hover:bg-slate-800/40">
+                            <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{item.name}</td>
+                            <td className="py-3 px-3 text-slate-500 font-mono">{item.original_demand} portions</td>
+                            <td className="py-3 px-3 font-extrabold text-emerald-700 dark:text-emerald-400 font-mono">{item.simulated_demand} portions</td>
+                            <td className="py-3 px-3 font-mono font-bold text-amber-600 dark:text-amber-400">+{item.simulated_buffer} extra</td>
+                            <td className="py-3 px-4 text-right">
+                              <span className="inline-block px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-700">
+                                Prepare {item.simulated_prep} portions
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={5} className="py-6 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                            No menu dishes found in "{simSelectedCategory}".
                           </td>
-                          <td className="py-3 px-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400">+{item.simulated_buffer} ready</td>
                         </tr>
-                      ))}
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1340,7 +1594,7 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
               </div>
             )}
 
-          </div>
+          </form>
 
         </div>
       )}
@@ -1407,7 +1661,9 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                   <FileText className="h-4 w-4 text-emerald-600" />
                   Official Kitchen Preparation Sizing Sheet
                 </h3>
-                <span className="text-[11px] text-slate-500">Date: Friday Shift • Generated by AI Food Demand Prediction Module</span>
+                <span className="text-[11px] text-slate-500">
+                  Target Planning Window: <strong className="text-emerald-700 dark:text-emerald-400 font-bold">{currentHorizonData.formatted_label || 'Today'}</strong> • {currentHorizonData.date || 'Today'} ({currentHorizonData.day_name || ''}) • Generated by AI Food Demand Module
+                </span>
               </div>
               <button onClick={() => setShowPrepSheetModal(false)} className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
                 <X className="h-4 w-4" />
@@ -1415,13 +1671,15 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex justify-between">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row justify-between gap-2">
                 <div>
                   <span className="font-bold text-slate-800 dark:text-slate-200">Shift Window: Lunch (11:30) & Dinner (18:30)</span>
-                  <p className="text-[11px] text-slate-500 mt-0.5">Special Note: Monsoon rain forecast (+18% comfort food surge)</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Live Context: {activeWeather.condition || activeWeather.weather_condition || 'Normal Weather'} ({activeWeather.precipitation_mm ?? 0}mm rain, {activeWeather.temperature_c ?? activeWeather.temperature_max ?? 26}°C) • {activeCalendar.holiday_name ? `${activeCalendar.holiday_name} Holiday` : 'Standard Trading Day'}
+                  </p>
                 </div>
-                <div className="text-right">
-                  <span className="font-black text-emerald-700 dark:text-emerald-400 text-sm">{data.kpi_summary.total_prep_recommended} Total Portions</span>
+                <div className="sm:text-right">
+                  <span className="font-black text-emerald-700 dark:text-emerald-400 text-sm">{activeKpis.total_prep_recommended ?? data.kpi_summary?.total_prep_recommended} Total Portions</span>
                 </div>
               </div>
 
@@ -1436,12 +1694,12 @@ export default function DemandForecastingDashboard({ isDarkMode, currentRole = '
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {data.items.filter(i => i.status === 'Available').map(item => (
+                    {activeItems.filter(i => i.status === 'Available').map(item => (
                       <tr key={item.id}>
                         <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">{item.name}</td>
                         <td className="py-2.5 px-3 font-mono font-black text-emerald-700 dark:text-emerald-400">{item.prep_recommendation} portions</td>
                         <td className="py-2.5 px-3 font-mono text-amber-600 font-bold">+{item.buffer_quantity} ready</td>
-                        <td className="py-2.5 px-3 text-slate-500">{item.key_drivers[0]}</td>
+                        <td className="py-2.5 px-3 text-slate-500">{item.key_drivers?.[0] || 'Standard baseline sizing'}</td>
                       </tr>
                     ))}
                   </tbody>
